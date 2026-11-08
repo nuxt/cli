@@ -125,6 +125,13 @@ export default defineCommand({
         ? undefined
         : collectClientBundle(nuxt)
 
+      // Route rules are read once the build is done: pages and modules keep
+      // changing them until then, and a config reload replaces the object.
+      let nitroOptions: { routeRules?: Record<string, object>, publicAssets?: { baseURL?: string, maxAge?: number }[] } | undefined
+      nuxt.hook('nitro:init', (nitro) => {
+        nitroOptions = nitro.options
+      })
+
       showBanner(nuxt)
       await nuxt.ready()
 
@@ -175,6 +182,19 @@ export default defineCommand({
             ? await dedupeCommandFor(nuxt.options.rootDir)
             : undefined,
         }))
+      }
+
+      // Imported here so that `nuxt --help`, which loads this file, doesn't load the table with it.
+      const { formatRouteRules } = await import('../utils/route-rules')
+      // Silent builds print no summaries, the same as the client bundle and the report below.
+      const routeRules = nuxt.options.logLevel !== 'silent' && nitroOptions && formatRouteRules(nitroOptions.routeRules, {
+        buildAssetsDir: nuxt.options.app.buildAssetsDir,
+        publicAssets: nitroOptions.publicAssets,
+        // Less the three columns of clack's `│  ` gutter, so no row wraps.
+        columns: (process.stdout.columns || 80) - 3,
+      })
+      if (routeRules) {
+        logBlock(routeRules)
       }
 
       const verbose = nuxt.options.logLevel === 'verbose'
