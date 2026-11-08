@@ -16,7 +16,7 @@ import { formatDuration } from '../utils/formatting'
 import { clearBuildDir } from '../utils/fs'
 import { loadKit } from '../utils/kit'
 import { acquireLock, acquireOutputLock, formatLockError } from '../utils/lockfile'
-import { intro, logger, outro } from '../utils/logger'
+import { intro, logBlock, logger, outro } from '../utils/logger'
 import { resolveRootDir } from '../utils/paths'
 import { createPhaseReporter, formatPhaseBreakdown, formatPhaseTable } from '../utils/phase-reporter'
 import { startCpuProfile, stopCpuProfile } from '../utils/profile'
@@ -118,6 +118,12 @@ export default defineCommand({
         progress,
         command: ctx.args.prerender ? 'generate' : 'build',
       })
+      // Imported here rather than at the top so that commands which only load
+      // this file, such as `nuxt --help`, don't load the summary with it.
+      const { collectClientBundle, dedupeCommandFor, formatClientBundle } = await import('../utils/client-bundle')
+      const clientBundle = nuxt.options.logLevel === 'silent'
+        ? undefined
+        : collectClientBundle(nuxt)
 
       showBanner(nuxt)
       await nuxt.ready()
@@ -158,6 +164,18 @@ export default defineCommand({
       stopReporting()
       progress.finish()
       const elapsed = Date.now() - start
+
+      const bundle = clientBundle?.()
+      if (bundle) {
+        logBlock(formatClientBundle(bundle, {
+          // Clack's gutter takes three columns of every row in a terminal.
+          columns: (process.stdout.columns || 80) - 3,
+          projectDir: relative(process.cwd(), nuxt.options.rootDir),
+          dedupeCommand: bundle.duplicates.length
+            ? await dedupeCommandFor(nuxt.options.rootDir)
+            : undefined,
+        }))
+      }
 
       const verbose = nuxt.options.logLevel === 'verbose'
       const summary = nuxt.options.logLevel === 'silent'
