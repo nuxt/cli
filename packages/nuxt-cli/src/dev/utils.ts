@@ -1289,7 +1289,6 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
       }
     })
 
-    // @ts-expect-error the hook is typed for `http.Server`/`https.Server`
     await this.#currentNuxt.hooks.callHook('listen', this.listener.server, this.listener)
 
     // Sync internal server info to the internals BEFORE building

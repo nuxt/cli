@@ -1,4 +1,4 @@
-styles: 31b2fb83805478e2
+styles: 3e47de8add3ec86f
    Local   http://localhost:3000/
    Local   http://localhost:3000/ ⠋
    ━━━━━━━━━━━━━━━━━━━━ 0% · 42 ms
@@ -10,6 +10,7 @@ styles: 31b2fb83805478e2
    ⚠ 1 warning
    ⚠ 2 warnings
    ✔ 1 request   42 ms median
+   ✔ 1 request   42 ms median   ⚠ 1 warning
    ✔ 1 request   42 ms median   ⚠ 2 warnings
    ⠋ installing @nuxt/scripts... · 42 ms
    ⠋ installing with npm · 42 ms

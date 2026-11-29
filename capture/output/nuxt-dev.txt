@@ -1,4 +1,4 @@
-styles: fb976d6bd0fa7d02
+styles: 70c1afc9150873ab
    Local   http://localhost:3000/
    Local   http://localhost:3000/ ⠋
    ━━━━━━━━━━━━━━━━━━━━ 0% · 42 ms
@@ -8,6 +8,7 @@ styles: fb976d6bd0fa7d02
    ━━━━━━━━━━━━━━━━━━━━ 67% · 42 ms
    ━━━━━━━━━━━━━━━━━━━━ 83% · 42 ms
    ⚠ 1 warning
+   ⚠ 2 warnings
   READY   watching for changes
   STARTING   building server
   STARTING   bundling app
