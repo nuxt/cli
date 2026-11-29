@@ -1,11 +1,11 @@
-styles: fc5605aa63aa2f1b
-             ➜ DevTools: press Shift + Alt + D in the browser (x.y.z)
+styles: d82c64e619616563
            GET /api/checkout?cart=c_19be07
            GET /api/checkout?cart=c_8f3a21
-           Plugin "nuxt:devtools:config-retriever" defines Vite-specific hooks (co… +2 lines ×2
            Re-optimizing dependencies because vite config has changed
+           The `css.devSourcemap` option is deprecated. Please use `dev.sourcemap.c… +1 line ×2
            Vite client built in 42 ms
            Vite server built in 42 ms
+           [NUXT_B7002] Some `vite.optimizeDeps.include` entries could not be resolve… +3 lines
            [checkout] loading cart c_19be07 with options {"currency":"EUR","locale":"… +2 lines
            [checkout] loading cart c_8f3a21 with options {"currency":"EUR","locale":"… +2 lines
            [checkout] prices for cart c_19be07 were cached more than 10 minutes ago, … +2 lines
@@ -13,7 +13,7 @@ styles: fc5605aa63aa2f1b
            [nitro] Nuxt Nitro server built in 42 ms
            ✖ Error (500): Failed to apply discount code SUMMER-2026 to cart c_19be07… +12 lines
            ✖ Error (500): Failed to apply discount code SUMMER-2026 to cart c_8f3a21… +12 lines
-        │ ^
+        │         ^
       1 │ function applyDiscount(cart: string, code: string) {
       3 │ }
       4 │
@@ -21,8 +21,8 @@ styles: fc5605aa63aa2f1b
     [checkout] loading cart c_8f3a21 with options {"currency":"EUR","locale":"en-GB",… +2 lines
     [checkout] prices for cart c_19be07 were cached more than 10 minutes ago, recalcu… +2 lines
     [checkout] prices for cart c_8f3a21 were cached more than 10 minutes ago, recalcu… +2 lines
-    at Object.handler server/api/checkout.ts:19:1
-    at applyDiscount server/api/checkout.ts:2:1
+    at Object.handler server/api/checkout.ts:19:3
+    at applyDiscount server/api/checkout.ts:2:9
     be combined with items already on sale)
     service responded with 422 Unprocessable Entity (the code expired on 2026-01-01 and cannot
     … 5 framework frames
@@ -43,6 +43,7 @@ styles: fc5605aa63aa2f1b
    ✔ 1 request   42 ms median   ⚠ 3 warnings   ✖ 1 error   ✖ 1 failed request
    ✔ 1 request   42 ms median   ⚠ 3 warnings   ✖ 2 errors   ✖ 1 failed request
    ✔ 2 requests   42 ms median   ⚠ 3 warnings   ✖ 2 errors   ✖ 2 failed requests
+   ✔ 2 requests   42 ms median   ⚠ 4 warnings   ✖ 2 errors   ✖ 2 failed requests
    ✔ 2 requests   42 ms median   ✖ 2 failed requests
   ERROR   a request failed · press n to trace it · GET /api/checkout?cart=c_19be07 · 500 · 42 ms
   ERROR   a request failed · press n to trace it · GET /api/checkout?cart=c_8f3a21 · 500 · 42 ms
@@ -65,7 +66,8 @@ styles: fc5605aa63aa2f1b
  i info · l logs · n network · p routes · ? help
  logs · cli+build+runtime · all levels
  logs · follow paused · cli+build+runtime · all levels
- logs › 12 of 12 · error · runtime · 12:00:00
+ logs · follow paused · ↓1 rows below · cli+build+runtime · all levels
+ logs › 11 of 12 · error · runtime · 12:00:00
  o open · i info · l logs · n network · p routes · ? help · q quit
  r restart · o open · i info · l logs · n network · p routes · ? help · q quit
  ⣠⣦⣠⡀  Nuxt x.y.z
@@ -75,13 +77,13 @@ styles: fc5605aa63aa2f1b
 ↑/↓ select · enter details · Home/End top/live · PgUp/PgDn scroll · e errors · a all · q close ⣠⣦⣠⡀  Nuxt x.y.z
 ────────────────────────────────────────────────────────────────────────────────────────────────
 ▎
-▎                │ ^
+▎                │         ^
 ▎              1 │ function applyDiscount(cart: string, code: string) {
 ▎              3 │ }
 ▎              4 │
 ▎            2026-01-01 and cannot be combined with items already on sale)
-▎            at Object.handler server/api/checkout.ts:19:1
-▎            at applyDiscount server/api/checkout.ts:2:1
+▎            at Object.handler server/api/checkout.ts:19:3
+▎            at applyDiscount server/api/checkout.ts:2:9
 ▎            pricing service responded with 422 Unprocessable Entity (the code expired on
 ▎            … 5 framework frames
 ▎            › 2 │   throw new Error(`Failed to apply discount code ${code} to cart ${cart}: t…
@@ -93,12 +95,12 @@ styles: fc5605aa63aa2f1b
 ▎          recalculating totals against
 ▎          {"currency":"EUR","locale":"en-GB","include":["items","discounts","shipping","tax"],
 ▎          ✖ Error (500): Failed to apply discount code SUMMER-2026 to cart c_19be07: the
-▎         │ ^
+▎         │         ^
 ▎       1 │ function applyDiscount(cart: string, code: string) {
 ▎       3 │ }
 ▎       4 │
-▎     at Object.handler server/api/checkout.ts:19:1
-▎     at applyDiscount server/api/checkout.ts:2:1
+▎     at Object.handler server/api/checkout.ts:19:3
+▎     at applyDiscount server/api/checkout.ts:2:9
 ▎     cannot be combined with items already on sale)
 ▎     service responded with 422 Unprocessable Entity (the code expired on 2026-01-01 and
 ▎     … 5 framework frames

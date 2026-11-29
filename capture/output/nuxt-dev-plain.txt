@@ -1,9 +1,8 @@
-styles: dda8319d6b6b9306
+styles: 9f61c45e736811d7
   press h + enter to see available shortcuts
-  ➜ DevTools: press Shift + Alt + D in the browser (x.y.z)
   ➜ Local:    http://localhost:3000/
   ➜ Network:  use --host to expose
- WARN  Plugin "nuxt:devtools:config-retriever" defines Vite-specific hooks (configResolved) in a plugin returned from applyToEnvironment. These hooks will be ignored.
+ WARN  The css.devSourcemap option is deprecated. Please use dev.sourcemap.css instead.
 ℹ Re-optimizing dependencies because vite config has changed
 │
 │  config 42 ms · modules 42 ms · app 42 ms · types 42 ms · bundle 42 ms · server 42 ms
