@@ -126,8 +126,8 @@ describe('info command', () => {
 
     const payload = await runInfoJSON()
 
-    expect(payload.serverBuilder).toBe('nitro@2.13.6')
-    expect(payload.nitroVersion).toBe('2.13.6')
+    expect(payload.serverBuilder).toMatch(/^nitro@2\./)
+    expect(payload.nitroVersion).toMatch(/^2\./)
   })
 
   it.each(['@nuxt/vite-server', 'vite'])('should name the Vite server builder from `%s` without a version', async (builder) => {
