@@ -92,8 +92,8 @@
   },
   "devDependencies": {
     "@bomb.sh/tab": "^0.0.23",
-    "@nuxt/kit": "^4.7.0",
-    "@nuxt/schema": "^4.7.0",
+    "@nuxt/kit": "^4.7.1",
+    "@nuxt/schema": "^4.7.1",
     "@nuxt/test-utils": "^4.4.0",
     "@speed-highlight/core": "^2.2.3",
     "@types/node": "^24.19.4",
