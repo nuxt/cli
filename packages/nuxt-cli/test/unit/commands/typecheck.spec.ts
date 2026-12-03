@@ -248,6 +248,40 @@ describe('typecheck build mode', () => {
     expect(tinyexec).toHaveBeenCalledWith(expect.anything(), ['-b', '--noEmit'], expect.anything())
   })
 
+  it('should fail when build mode cannot be detected from an unreadable tsconfig', async () => {
+    await writeFile(join(cwd, 'tsconfig.json'), '{"files":[],"references":[{"path":"./.nuxt/tsconfig.app.json"},],}')
+
+    const { output, exitCode } = await runTypecheck()
+
+    expect(exitCode).toBe(1)
+    expect(output).toContain('tsconfig.json')
+    expect(output).toContain('Unexpected token')
+    expect(output).toContain('Build mode cannot be detected')
+    expect(output).toContain('--build')
+    expect(output).toContain('--no-build')
+    expect(tinyexec).not.toHaveBeenCalled()
+  })
+
+  it('should warn and use explicit build mode with an unreadable tsconfig', async () => {
+    await writeFile(join(cwd, 'tsconfig.json'), '{"files":[],"references":[{"path":"./.nuxt/tsconfig.app.json"},],}')
+
+    const { output, exitCode } = await runTypecheck(['--build'])
+
+    expect(exitCode).toBeFalsy()
+    expect(output).toContain('tsconfig.json')
+    expect(output).toContain('Unexpected token')
+    expect(output).toContain('Build mode cannot be detected')
+    expect(tinyexec).toHaveBeenCalledWith(expect.anything(), ['-b', '--noEmit'], expect.anything())
+  })
+
+  it('should continue without build mode when there is no tsconfig', async () => {
+    const { output, exitCode } = await runTypecheck()
+
+    expect(exitCode).toBeFalsy()
+    expect(output).toContain('Type check passed')
+    expect(tinyexec).toHaveBeenCalledWith(expect.anything(), ['--noEmit'], expect.anything())
+  })
+
   it('should warn when a tsconfig references nuxt projects but has files of its own', async () => {
     await writeFile(join(cwd, 'tsconfig.json'), JSON.stringify({
       include: ['src'],
