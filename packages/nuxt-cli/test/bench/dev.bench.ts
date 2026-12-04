@@ -5,13 +5,37 @@ import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 import { runCommand } from '@nuxt/cli'
-import { bench, describe } from 'vitest'
+import { afterAll, bench, describe } from 'vitest'
 
 interface RunResult {
   result: { listener: Listener, close: () => Promise<void> }
 }
 
 const fixtureDir = fileURLToPath(new URL('../../../../playground', import.meta.url))
+const playgroundText = 'Welcome to the Nuxt CLI playground!'
+
+let devServer: RunResult['result'] | undefined
+
+afterAll(() => devServer?.close())
+
+function excerpt(body: string): string {
+  return body.replace(/\s+/g, ' ').trim().slice(0, 200)
+}
+
+function unexpectedResponse(url: string, response: Response, body: string): Error {
+  const contentType = response.headers.get('content-type') ?? 'no content type'
+  return new Error(`Unexpected response from ${url}: ${response.status} (${contentType}): ${excerpt(body)}`)
+}
+
+async function fetchText(url: string): Promise<{ response: Response, body: string }> {
+  try {
+    const response = await fetch(url)
+    return { response, body: await response.text() }
+  }
+  catch (error) {
+    throw new Error(`Fetching ${url} failed: ${String(error)}`, { cause: error })
+  }
+}
 
 describe(`dev [${os.platform()}]`, () => {
   bench(`starts dev server with --no-fork`, async () => {
@@ -28,17 +52,20 @@ describe(`dev [${os.platform()}]`, () => {
     await result.close()
   })
 
-  let url: string
   bench('makes requests to dev server', async () => {
-    if (!url) {
-      const { result } = await runCommand('dev', [fixtureDir, '--no-fork']) as RunResult
-      url = result.listener.url
+    if (!devServer) {
+      devServer = (await runCommand('dev', [fixtureDir, '--no-fork']) as RunResult).result
     }
-    const html = await fetch(url).then(r => r.text())
-    if (!html.includes('Welcome to the Nuxt CLI playground!')) {
-      throw new Error('Unexpected response from dev server')
+    const url = devServer.listener.url
+    const page = await fetchText(url)
+    if (!page.body.includes(playgroundText)) {
+      throw unexpectedResponse(url, page.response, page.body)
     }
-    await fetch(`${url}_nuxt/@vite/client`).then(r => r.text())
+    const clientUrl = `${url}_nuxt/@vite/client`
+    const client = await fetchText(clientUrl)
+    if (!client.response.ok) {
+      throw unexpectedResponse(clientUrl, client.response, client.body)
+    }
   }, {
     warmupIterations: 1,
     time: 10_000,
