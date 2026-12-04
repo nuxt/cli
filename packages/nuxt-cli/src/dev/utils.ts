@@ -1347,6 +1347,10 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
         return
       }
 
+      // fs.watch on a removed directory can keep firing forever (~90k events/s on
+      // Windows), and each event would push the debounced reload back. One is enough.
+      this.#distWatcher?.close()
+      this.#distWatcher = undefined
       this.scheduleReload({ type: 'dist-removed' })
     })
 
