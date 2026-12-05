@@ -11,7 +11,7 @@ import { cancel, confirm, isCancel, select } from '@clack/prompts'
 import { defineCommand } from 'citty'
 import { resolveModulePath } from 'exsolve'
 import { dirname, resolve } from 'pathe'
-import { readPackageJSON, readTSConfig } from 'pkg-types'
+import { readPackageJSON, readTSConfig, resolveTSConfig } from 'pkg-types'
 import { hasTTY } from 'std-env'
 import { x } from 'tinyexec'
 
@@ -186,18 +186,35 @@ export default defineCommand({
     // Overrides may not be serialisable, so they are applied in this process.
     const hasOverrides = Object.keys(ctx.data?.overrides ?? {}).length > 0
     const { writeTypes, writeTypesInChild } = await import('../utils/write-types')
-    const [tsConfig] = await Promise.all([
-      readTSConfig(cwd).catch(() => ({} as TSConfig)),
-      (hasOverrides ? writeTypes : writeTypesInChild)({
-        cwd,
-        dotenv: ctx.args.dotenv,
-        logLevel: ctx.args.logLevel as 'silent' | 'info' | 'verbose',
-        overrides: {
-          ...ctx.data?.overrides,
-          ...(ctx.args.extends.length > 0 && { extends: ctx.args.extends }),
-        },
-      }),
-    ])
+    const tsConfigPath = await resolveTSConfig(cwd).catch(() => undefined)
+    let tsConfig: TSConfig = {} as TSConfig
+    if (tsConfigPath) {
+      try {
+        tsConfig = await readTSConfig(tsConfigPath)
+      }
+      catch (error) {
+        const errorMessage = error instanceof Error
+          ? error.message
+          : String(error)
+        const message = `Failed to read ${styleText('cyan', tsConfigPath)}: ${errorMessage}. Build mode cannot be detected. Fix the file or pass ${styleText('cyan', '--build')} or ${styleText('cyan', '--no-build')}.`
+        if (ctx.args.build === undefined) {
+          logger.error(message)
+          process.exitCode = 1
+          return
+        }
+        logger.warn(message)
+      }
+    }
+
+    await (hasOverrides ? writeTypes : writeTypesInChild)({
+      cwd,
+      dotenv: ctx.args.dotenv,
+      logLevel: ctx.args.logLevel as 'silent' | 'info' | 'verbose',
+      overrides: {
+        ...ctx.data?.overrides,
+        ...(ctx.args.extends.length > 0 && { extends: ctx.args.extends }),
+      },
+    })
 
     const useProjectReferences = ctx.args.build ?? supportsProjectReferences(tsConfig)
 
