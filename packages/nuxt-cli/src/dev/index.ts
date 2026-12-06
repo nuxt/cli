@@ -492,8 +492,34 @@ export async function initialize(devContext: NuxtDevContext, ctx: InitializeOpti
     reporter?.stop()
   }
 
+  let closePromise: Promise<void> | undefined
+
+  const close = () => {
+    closePromise ??= (async () => {
+      closeLogChannel?.()
+      closeSpanChannel?.()
+      devServer.shutdown()
+      try {
+        await Promise.all([
+          devServer.listener?.close(),
+          devServer.close(),
+        ])
+      }
+      finally {
+        devServer.progress.close()
+        await closeErrorChannel()
+        devServer.releaseLock()
+      }
+    })()
+    return closePromise
+  }
+
   try {
     await devServer.init()
+  }
+  catch (error) {
+    await close().catch(closeError => debug('Could not close the dev server after a failed start:', closeError))
+    throw error
   }
   finally {
     // Nuxt being ready ends startup for this process but not for whoever is
@@ -530,29 +556,7 @@ export async function initialize(devContext: NuxtDevContext, ctx: InitializeOpti
     }
   }
 
-  let closePromise: Promise<void> | undefined
-
   const armRestart = createRestartHook(devServer)
-
-  const close = () => {
-    closePromise ??= (async () => {
-      closeLogChannel?.()
-      closeSpanChannel?.()
-      devServer.shutdown()
-      try {
-        await Promise.all([
-          devServer.listener.close(),
-          devServer.close(),
-        ])
-      }
-      finally {
-        devServer.progress.close()
-        await closeErrorChannel()
-        devServer.releaseLock()
-      }
-    })()
-    return closePromise
-  }
 
   ipc.onShutdown(close)
 

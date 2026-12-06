@@ -3,7 +3,8 @@ import process from 'node:process'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { closeListener, closeNuxt, devServers, releaseLock, shutdown, startCpuProfile, stopCpuProfile } = vi.hoisted(() => ({
+const { closeListener, closeNuxt, devServers, releaseLock, shutdown, startCpuProfile, startup, stopCpuProfile } = vi.hoisted(() => ({
+  startup: { error: undefined as Error | undefined, unbound: false },
   closeListener: vi.fn(() => Promise.resolve()),
   closeNuxt: vi.fn(() => Promise.resolve()),
   shutdown: vi.fn(),
@@ -20,7 +21,10 @@ vi.mock('../../../src/utils/env.ts', () => ({
 
 vi.mock('../../../src/dev/utils', () => ({
   NuxtDevServer: class extends EventEmitter {
-    listener = { url: 'http://127.0.0.1:3000', close: closeListener }
+    listener = startup.unbound
+      ? undefined
+      : { url: 'http://127.0.0.1:3000', close: closeListener }
+
     shutdown = shutdown
     close = closeNuxt
     releaseLock = releaseLock
@@ -39,6 +43,9 @@ vi.mock('../../../src/dev/utils', () => ({
     }
 
     init = vi.fn(async () => {
+      if (startup.error) {
+        throw startup.error
+      }
       this.emit('ready', 'http://127.0.0.1:3000')
     })
   },
@@ -55,6 +62,8 @@ function context(args: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   devServers.length = 0
+  startup.error = undefined
+  startup.unbound = false
   vi.clearAllMocks()
 })
 
@@ -107,6 +116,35 @@ describe('initialize', () => {
     const { close } = await initialize(context())
 
     await expect(close()).rejects.toThrow('nitro would not close')
+    expect(releaseLock).toHaveBeenCalledTimes(1)
+  })
+
+  it('should close the listener and nuxt and release the lock when startup fails', async () => {
+    startup.error = new Error('module setup failed')
+
+    await expect(initialize(context())).rejects.toBe(startup.error)
+
+    expect(shutdown).toHaveBeenCalledTimes(1)
+    expect(closeListener).toHaveBeenCalledTimes(1)
+    expect(closeNuxt).toHaveBeenCalledTimes(1)
+    expect(releaseLock).toHaveBeenCalledTimes(1)
+  })
+
+  it('should close nuxt when startup fails before a listener is bound', async () => {
+    startup.error = new Error('module setup failed')
+    startup.unbound = true
+
+    await expect(initialize(context())).rejects.toBe(startup.error)
+
+    expect(closeNuxt).toHaveBeenCalledTimes(1)
+    expect(releaseLock).toHaveBeenCalledTimes(1)
+  })
+
+  it('should report the startup failure rather than a failure to close', async () => {
+    startup.error = new Error('module setup failed')
+    closeNuxt.mockRejectedValue(new Error('nitro would not close'))
+
+    await expect(initialize(context())).rejects.toBe(startup.error)
     expect(releaseLock).toHaveBeenCalledTimes(1)
   })
 
