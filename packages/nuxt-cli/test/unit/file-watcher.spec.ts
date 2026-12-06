@@ -1,10 +1,12 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { FileChangeTracker, getLocalLayerDirs } from '../../src/dev/config-watcher'
+import { createConfigWatcher, FileChangeTracker, getLocalLayerDirs } from '../../src/dev/config-watcher'
 
 describe('fileWatcher', () => {
   let tempDir: string
@@ -187,6 +189,131 @@ describe('fileWatcher', () => {
     await utimes(testFile, new Date(now), new Date(now + 1000))
 
     expect(fileWatcher.shouldEmitChange(testFile)).toBe(true)
+  })
+
+  it('should only prime entries accepted by the filter', async () => {
+    const ignoredFile = join(tempDir, 'unrelated.db')
+    await writeFile(testFile, 'config content')
+    await writeFile(ignoredFile, 'db content')
+
+    fileWatcher.prime(tempDir, false, name => name === 'test-config.js')
+
+    expect(fileWatcher.shouldEmitChange(testFile)).toBe(false)
+    // Unprimed files are treated as unseen (first check returns true).
+    expect(fileWatcher.shouldEmitChange(ignoredFile)).toBe(true)
+  })
+})
+
+describe('createConfigWatcher', () => {
+  let tempDir: string
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'nuxt-cli-config-watcher-'))
+  })
+
+  afterEach(async () => {
+    if (existsSync(tempDir)) {
+      await rm(tempDir, { recursive: true, force: true })
+    }
+  })
+
+  it('reloads on config changes and restarts on dotenv changes without acting on unrelated files', async () => {
+    const configPath = join(tempDir, 'nuxt.config.ts')
+    const envPath = join(tempDir, '.env')
+    const unrelatedPath = join(tempDir, 'notes.txt')
+    await writeFile(configPath, 'export default {}\n')
+    await writeFile(envPath, 'FOO=1\n')
+    await writeFile(unrelatedPath, 'initial\n')
+
+    const shouldEmitSpy = vi.spyOn(FileChangeTracker.prototype, 'shouldEmitChange')
+    const onRestart = vi.fn()
+    const onReload = vi.fn()
+    const close = createConfigWatcher(tempDir, '.env', onRestart, onReload)
+
+    try {
+      await writeFile(unrelatedPath, 'updated\n')
+      await writeFile(configPath, 'export default { ssr: false }\n')
+      await writeFile(envPath, 'FOO=2\n')
+
+      await vi.waitFor(() => {
+        expect(onReload).toHaveBeenCalledWith(configPath)
+        expect(onRestart).toHaveBeenCalledWith(envPath)
+      }, { timeout: 2000 })
+
+      expect(onReload).toHaveBeenCalledTimes(1)
+      expect(onRestart).toHaveBeenCalledTimes(1)
+      expect(shouldEmitSpy).not.toHaveBeenCalledWith(unrelatedPath)
+    }
+    finally {
+      shouldEmitSpy.mockRestore()
+      close()
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')('does not drop SQLite WAL file locks in the project root', async () => {
+    const dbPath = join(tempDir, 'app.db')
+    const db = new DatabaseSync(dbPath)
+    db.exec('PRAGMA journal_mode = WAL')
+    db.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)')
+    db.prepare('INSERT INTO notes (body) VALUES (?)').run('before-watch-1')
+
+    // Starting the watcher must not open/close app.db or app.db-shm while priming,
+    // and subsequent writes must not cause the watcher to open/close them either.
+    const close = createConfigWatcher(tempDir, '.env', vi.fn(), vi.fn())
+
+    try {
+      // A second process opens, writes, and closes the database. If priming opened
+      // and closed app.db / app.db-shm in this process, POSIX fcntl locks were
+      // dropped and the second process checkpoints & deletes app.db-wal / app.db-shm
+      // while our connection is still open.
+      execFileSync(
+        process.execPath,
+        [
+          '-e',
+          `import { DatabaseSync } from 'node:sqlite'
+           const db = new DatabaseSync(process.argv[1])
+           db.prepare('INSERT INTO notes (body) VALUES (?)').run('from-other-process-2')
+           db.close()`,
+          dbPath,
+        ],
+        { stdio: 'pipe' },
+      )
+
+      expect(existsSync(`${dbPath}-wal`)).toBe(true)
+
+      db.prepare('INSERT INTO notes (body) VALUES (?)').run('after-other-process-3')
+      await new Promise(resolve => setTimeout(resolve, 100))
+
+      // Trigger another round after file events in tempDir have fired and debounced.
+      execFileSync(
+        process.execPath,
+        [
+          '-e',
+          `import { DatabaseSync } from 'node:sqlite'
+           const db = new DatabaseSync(process.argv[1])
+           db.prepare('INSERT INTO notes (body) VALUES (?)').run('from-other-process-4')
+           db.close()`,
+          dbPath,
+        ],
+        { stdio: 'pipe' },
+      )
+
+      expect(existsSync(`${dbPath}-wal`)).toBe(true)
+      db.prepare('INSERT INTO notes (body) VALUES (?)').run('after-other-process-5')
+    }
+    finally {
+      close()
+      db.close()
+    }
+
+    const verify = new DatabaseSync(dbPath)
+    try {
+      const row = verify.prepare('SELECT count(*) AS n FROM notes').get() as { n: number }
+      expect(row.n).toBe(5)
+    }
+    finally {
+      verify.close()
+    }
   })
 })
 

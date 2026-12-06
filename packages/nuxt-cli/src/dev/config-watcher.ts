@@ -89,19 +89,22 @@ export class FileChangeTracker {
     }
   }
 
-  prime(filePath: string, recursive: boolean = false): void {
+  prime(filePath: string, recursive: boolean = false, filter?: (name: string) => boolean): void {
     const resolved = resolve(filePath)
     const stat = statSync(resolved)
     this.entries.set(resolved, trackFile(resolved, stat))
     if (stat.isDirectory()) {
       const entries = readdirSync(resolved)
       for (const entry of entries) {
+        if (filter && !filter(entry)) {
+          continue
+        }
         const fullPath = resolve(resolved, entry)
         try {
           const stats = statSync(fullPath)
           this.entries.set(fullPath, trackFile(fullPath, stats))
           if (recursive && stats.isDirectory()) {
-            this.prime(fullPath, recursive)
+            this.prime(fullPath, recursive, filter)
           }
         }
         catch {}
@@ -131,7 +134,7 @@ export function createConfigWatcher(cwd: string, dotenvFileName: string | string
 
   // Only the root restarts on dotenv changes.
   const closers = [
-    watchConfigDir(cwd, onReload, (file, path) => dotenvFileNames.has(file) && onRestart(path)),
+    watchConfigDir(cwd, onReload, dotenvFileNames, onRestart),
     ...layerDirs.map(dir => watchConfigDir(dir, onReload)),
   ]
 
@@ -167,30 +170,43 @@ export function perFile(handler: (file: string) => void, delay = 30): { listener
   }
 }
 
-function watchConfigDir(dir: string, onReload: (path: string) => void, onFile?: (file: string, path: string) => void) {
+function watchConfigDir(dir: string, onReload: (path: string) => void, dotenvFileNames?: ReadonlySet<string>, onRestart?: (path: string) => void) {
+  const isWatched = (file: string) => RESTART_RE.test(file) || Boolean(dotenvFileNames?.has(file)) || file === '.config'
+
   const fileWatcher = new FileChangeTracker()
-  fileWatcher.prime(dir)
+  fileWatcher.prime(dir, false, isWatched)
   const watcher = watch(dir)
   let configDirWatcher = existsSync(join(dir, '.config'))
     ? createConfigDirWatcher(dir, onReload)
     : undefined
 
   const { listener, cancel } = perFile((file) => {
-    if (!fileWatcher.shouldEmitChange(resolve(dir, file))) {
+    if (!isWatched(file)) {
       return
     }
 
-    onFile?.(file, resolve(dir, file))
+    const fullPath = resolve(dir, file)
+    if (!fileWatcher.shouldEmitChange(fullPath)) {
+      return
+    }
+
+    if (dotenvFileNames?.has(file)) {
+      onRestart?.(fullPath)
+    }
 
     if (RESTART_RE.test(file)) {
-      onReload(resolve(dir, file))
+      onReload(fullPath)
     }
 
     if (file === '.config') {
       configDirWatcher ||= createConfigDirWatcher(dir, onReload)
     }
   })
-  watcher.on('change', listener)
+  watcher.on('change', (event, file) => {
+    if (typeof file === 'string' && isWatched(file)) {
+      listener(event, file)
+    }
+  })
 
   return () => {
     cancel()
@@ -201,20 +217,28 @@ function watchConfigDir(dir: string, onReload: (path: string) => void, onFile?: 
 
 function createConfigDirWatcher(cwd: string, onReload: (path: string) => void) {
   const configDir = join(cwd, '.config')
+  const isWatched = (file: string) => RESTART_RE.test(file)
   const fileWatcher = new FileChangeTracker()
 
-  fileWatcher.prime(configDir)
+  fileWatcher.prime(configDir, false, isWatched)
   const configDirWatcher = watch(configDir)
   const { listener, cancel } = perFile((file) => {
-    if (!fileWatcher.shouldEmitChange(resolve(configDir, file))) {
+    if (!isWatched(file)) {
       return
     }
 
-    if (RESTART_RE.test(file)) {
-      onReload(resolve(configDir, file))
+    const fullPath = resolve(configDir, file)
+    if (!fileWatcher.shouldEmitChange(fullPath)) {
+      return
+    }
+
+    onReload(fullPath)
+  })
+  configDirWatcher.on('change', (event, file) => {
+    if (typeof file === 'string' && isWatched(file)) {
+      listener(event, file)
     }
   })
-  configDirWatcher.on('change', listener)
 
   return () => {
     cancel()
