@@ -674,11 +674,19 @@ describe('listen over https', () => {
   })
 
   it('should provide `:authority` as `host` without the other pseudo-headers', async () => {
-    const listener = await start((req, res) => res.end(JSON.stringify({ method: req.method, url: req.url, headers: req.headers })))
+    let received: { method?: string, url?: string, headers: IncomingHttpHeaders } | undefined
+    const listener = await start((req, res) => {
+      received = { method: req.method, url: req.url, headers: req.headers }
+      res.end('ok')
+    })
     const session = await openSession(listener)
     const authority = `127.0.0.1:${listener.address.port}`
 
-    const request = async (headers: IncomingHttpHeaders) => JSON.parse(await readStream(session.request({ ':method': 'POST', ':path': '/path?query', ...headers }).end()))
+    const request = async (headers: IncomingHttpHeaders) => {
+      received = undefined
+      await readStream(session.request({ ':method': 'POST', ':path': '/path?query', ...headers }).end())
+      return received
+    }
 
     await expect(request({ 'x-test': 'value' })).resolves.toEqual({
       method: 'POST',
