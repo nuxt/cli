@@ -405,10 +405,11 @@ describe('dev server stack', () => {
 })
 
 describe('dev server nitro build hooks', () => {
-  async function registeredNitroHooks(nuxt: FakeNuxt): Promise<Array<{ name: string, building: boolean }>> {
+  async function registeredNitroHooks(nuxt: FakeNuxt, prepare?: (nuxt: FakeNuxt) => void): Promise<Array<{ name: string, building: boolean }>> {
     loadNuxt.mockImplementation(() => Promise.resolve(nuxt))
     const server = createServer({ captureUIEvents: true })
     await server.init()
+    prepare?.(nuxt)
     const registered: Array<{ name: string, building: boolean }> = []
     await nuxt.callHook('nitro:init', {
       hooks: {
@@ -440,6 +441,20 @@ describe('dev server nitro build hooks', () => {
 
   it('should watch `build:config` on Nitro v3', async () => {
     const registered = await registeredNitroHooks(createNuxt({ _nitroMajor: 3 }))
+
+    expect(registered).toEqual([
+      { name: 'dev:start', building: true },
+      { name: 'build:config', building: true },
+      { name: 'compiled', building: false },
+      { name: 'dev:reload', building: false },
+      { name: 'dev:error', building: false },
+    ])
+  })
+
+  it('should watch `build:config` on Nitro v3 stamped once the server builder loads', async () => {
+    const registered = await registeredNitroHooks(createNuxt(), (nuxt) => {
+      nuxt.options._nitroMajor = 3
+    })
 
     expect(registered).toEqual([
       { name: 'dev:start', building: true },

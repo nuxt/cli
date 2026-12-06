@@ -923,11 +923,11 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
    * `rollup:before` in favour of `build:config`, which every builder calls.
    */
   #watchServerBuilds(nuxt: Nuxt): void {
-    const started: NitroBuildHookName[] = readNitroMajor(nuxt.options) === 3
-      ? ['dev:start', 'build:config']
-      : ['dev:start', 'rollup:before']
     nuxt.hook('nitro:init', (nitro) => {
       const hooks = (nitro as unknown as NitroBuildHooks).hooks
+      const started: NitroBuildHookName[] = readNitroMajor(nuxt.options) === 3
+        ? ['dev:start', 'build:config']
+        : ['dev:start', 'rollup:before']
       for (const name of started) {
         hooks.hook(name, () => {
           this.emit('building', true)
