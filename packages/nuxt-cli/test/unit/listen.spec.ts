@@ -2,6 +2,7 @@ import type { IncomingHttpHeaders, RequestListener } from 'node:http'
 import type { ClientHttp2Session, ClientHttp2Stream } from 'node:http2'
 import type { BoundServer, Listener, ListenOptions } from '../../src/dev/listen'
 
+import { readFileSync } from 'node:fs'
 import { connect as connectHttp2 } from 'node:http2'
 import { Agent as HttpsAgent, request as requestHttps } from 'node:https'
 import { connect } from 'node:net'
@@ -593,6 +594,7 @@ describe('listener.close', () => {
 describe('listen over https', () => {
   const certs = fileURLToPath(new URL('../../../../playground/certs/', import.meta.url))
   const https = { cert: `${certs}cert.dummy`, key: `${certs}key.dummy` }
+  const ca = readFileSync(https.cert)
 
   const listeners: Listener[] = []
   const sessions: ClientHttp2Session[] = []
@@ -618,7 +620,7 @@ describe('listen over https', () => {
 
   function openSession(listener: Listener): Promise<ClientHttp2Session> {
     return new Promise((resolve, reject) => {
-      const session = connectHttp2(listener.url, { rejectUnauthorized: false })
+      const session = connectHttp2(listener.url, { ca })
       sessions.push(session)
       session.once('connect', () => resolve(session))
       session.once('error', reject)
@@ -637,7 +639,7 @@ describe('listen over https', () => {
 
   function requestHttp1(listener: Listener, agent: HttpsAgent | false = false): Promise<string> {
     return new Promise((resolve, reject) => {
-      const req = requestHttps(listener.url, { rejectUnauthorized: false, agent }, (res) => {
+      const req = requestHttps(listener.url, { ca, agent }, (res) => {
         let body = ''
         res.setEncoding('utf8')
         res.on('data', chunk => body += chunk)
@@ -653,7 +655,7 @@ describe('listen over https', () => {
       const socket = connectTls({
         host: '127.0.0.1',
         port: listener.address.port,
-        rejectUnauthorized: false,
+        ca,
         ALPNProtocols: ['h2', 'http/1.1'],
       }, () => {
         resolve(socket.alpnProtocol)
@@ -721,7 +723,7 @@ describe('listen over https', () => {
 
     const status = new Promise((resolve, reject) => {
       const req = requestHttps(listener.url, {
-        rejectUnauthorized: false,
+        ca,
         agent: false,
         headers: { connection: 'Upgrade', upgrade: 'websocket' },
       })
