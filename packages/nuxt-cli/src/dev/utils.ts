@@ -1392,7 +1392,7 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
     if (!this.#currentNuxt) {
       return
     }
-    this.listener.server.removeAllListeners('upgrade')
+    this.listener?.server.removeAllListeners('upgrade')
     if (!await settlesWithin(this.#currentNuxt.close(), DEV_SHUTDOWN_TIMEOUT_MS)) {
       logger.warn(`Nuxt \`close\` hooks did not finish within ${DEV_SHUTDOWN_TIMEOUT_MS / 1000}s. Continuing without waiting for them.`)
     }

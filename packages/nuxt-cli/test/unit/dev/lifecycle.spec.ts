@@ -1,10 +1,10 @@
 import type { AddressInfo, Socket } from 'node:net'
 
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { request } from 'node:http'
-import { connect } from 'node:net'
+import { connect, createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { BroadcastChannel } from 'node:worker_threads'
@@ -457,6 +457,37 @@ describe('dev server failures', () => {
     const server = createServer()
 
     await expect(server.init()).rejects.toThrow('config exploded')
+  })
+
+  it('should close nuxt after a failed start that never bound a listener', async () => {
+    vi.stubEnv('NUXT_DEV_EAGER_LISTEN', '0')
+    const nuxt = createNuxt()
+    const closeNuxt = vi.spyOn(nuxt, 'close')
+    loadNuxt.mockImplementation(() => Promise.resolve(nuxt))
+    const held = createNetServer().listen(0, '127.0.0.1')
+    await once(held, 'listening')
+    try {
+      const { port } = held.address() as AddressInfo
+      const server = createServer({
+        listenOverrides: {
+          hostname: '127.0.0.1',
+          port,
+          strictPort: true,
+          showURL: false,
+          qr: false,
+        },
+      })
+
+      await expect(server.init()).rejects.toThrow()
+      expect(server.listener).toBeUndefined()
+      await server.close()
+
+      expect(closeNuxt).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      vi.unstubAllEnvs()
+      held.close()
+    }
   })
 
   it('should emit the failure and serve the error page when a load fails', async () => {
