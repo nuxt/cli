@@ -247,7 +247,13 @@ export default defineCommand({
         }),
       },
     })
-    const result = await proc
+    const result = await proc.then(undefined, (error: unknown) => {
+      reportProgramStatus({
+        state: 'error',
+        message: firstErrorLine(error, 'Failed to run type checker'),
+      })
+      throw error
+    })
     const duration = formatDuration(Date.now() - start)
     // On Windows, Node exits with code 134 instead of raising `SIGABRT`.
     const signal = proc.signalCode ?? (process.platform === 'win32' && result.exitCode === 134

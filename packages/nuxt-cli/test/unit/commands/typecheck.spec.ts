@@ -7,7 +7,8 @@ import v8 from 'node:v8'
 import { join } from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { runInstall, answers, resolveModulePath, spawn, tinyexec, writeTypes, tty } = vi.hoisted(() => ({
+const { runInstall, answers, reportProgramStatus, resolveModulePath, spawn, tinyexec, writeTypes, tty } = vi.hoisted(() => ({
+  reportProgramStatus: vi.fn(),
   runInstall: vi.fn((_options: Record<string, unknown>) => Promise.resolve({
     success: true,
     output: '',
@@ -23,6 +24,11 @@ const { runInstall, answers, resolveModulePath, spawn, tinyexec, writeTypes, tty
 }))
 
 vi.mock('tinyexec', () => ({ x: tinyexec }))
+
+vi.mock('../../../src/utils/program-status', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/utils/program-status')>(),
+  reportProgramStatus,
+}))
 
 vi.mock('node:child_process', async importOriginal => ({
   ...await importOriginal<typeof import('node:child_process')>(),
@@ -284,6 +290,14 @@ describe('typecheck results', () => {
 
     expect(output).toContain('Type check failed')
     expect(exitCode).toBe(2)
+  })
+
+  it('should report an error status when the checker cannot be spawned', async () => {
+    tinyexec.mockImplementationOnce(() => Promise.reject(new Error('spawn vue-tsc EACCES')))
+
+    await expect(runTypecheck()).rejects.toThrow('spawn vue-tsc EACCES')
+
+    expect(reportProgramStatus).toHaveBeenLastCalledWith({ state: 'error', message: 'spawn vue-tsc EACCES' })
   })
 
   it('should report a checker killed by the OOM killer', async () => {
