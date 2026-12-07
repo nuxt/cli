@@ -1046,7 +1046,21 @@ describe('dev server cors origins', () => {
   it('should pass the listener origin with its port as a `devServer.cors` default', async () => {
     const { port, origin } = await resolveCorsOrigins()
 
-    expect(origin).toEqual([`http://127.0.0.1:${port}`])
+    expect(origin).toEqual([
+      expect.any(RegExp),
+      `http://127.0.0.1:${port}`,
+    ])
+  })
+
+  it('should keep localhost origins allowed alongside the listener origin', async () => {
+    const { origin } = await resolveCorsOrigins()
+    const isAllowed = (value: string) => origin.some((entry: string | RegExp) => typeof entry === 'string'
+      ? entry === value
+      : entry.test(value))
+
+    expect(isAllowed('http://localhost:5173')).toBe(true)
+    expect(isAllowed('http://[::1]:3000')).toBe(true)
+    expect(isAllowed('http://example.test')).toBe(false)
   })
 
   it('should leave the base URL out of the `devServer.cors` defaults', async () => {
@@ -1056,7 +1070,10 @@ describe('dev server cors origins', () => {
 
     const { port, origin } = await resolveCorsOrigins()
 
-    expect(origin).toEqual([`http://127.0.0.1:${port}`])
+    expect(origin).toEqual([
+      expect.any(RegExp),
+      `http://127.0.0.1:${port}`,
+    ])
   })
 
   it('should pass each portless origin once as a `devServer.cors` default', async () => {
@@ -1064,7 +1081,11 @@ describe('dev server cors origins', () => {
 
     const { port, origin } = await resolveCorsOrigins()
 
-    expect(origin).toEqual(['https://myapp.localhost', `http://127.0.0.1:${port}`])
+    expect(origin).toEqual([
+      expect.any(RegExp),
+      'https://myapp.localhost',
+      `http://127.0.0.1:${port}`,
+    ])
   })
 })
 

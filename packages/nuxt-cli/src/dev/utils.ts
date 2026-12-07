@@ -130,6 +130,9 @@ function devForkParentPid(): number | undefined {
 
 const TRAILING_SLASH_RE = /\/$/
 
+/** Nuxt's own `devServer.cors.origin` default, which an injected `origin` array replaces. */
+const LOCALHOST_ORIGIN_RE = /^https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/
+
 /**
  * `built` distinguishes a builder that declared it has no dev server from one
  * that built without leaving a server behind.
@@ -1634,7 +1637,10 @@ function resolveDevServerDefaults(listenOptions: { hostname?: string }, urls: st
   }
   const corsOrigin = defaultConfig.devServer?.cors?.origin
   if (Array.isArray(corsOrigin)) {
-    defaultConfig.devServer!.cors!.origin = dedupe(corsOrigin)
+    defaultConfig.devServer!.cors!.origin = [
+      LOCALHOST_ORIGIN_RE,
+      ...dedupe(corsOrigin),
+    ]
   }
 
   return defaultConfig
