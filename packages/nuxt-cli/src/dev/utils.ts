@@ -806,9 +806,8 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
     }
 
     if (urls) {
-      // Pass hostname and https info for proper CORS and allowedHosts setup
       const hostname = this.options.listenOverrides?.hostname
-      loadOptions.defaults = resolveDevServerDefaults({ hostname, https: !!this.listener?.https }, urls)
+      loadOptions.defaults = resolveDevServerDefaults({ hostname }, urls)
     }
 
     // A default rather than an override, so a project can still opt out.
@@ -1590,7 +1589,7 @@ interface DevServerAllowedHosts {
  * Vite leaves out of its dependency optimiser hash. A port-derived or per-run
  * value anywhere else would re-optimise dependencies on every start.
  */
-function resolveDevServerDefaults(listenOptions: { hostname?: string, https: boolean }, urls: string[] = []): Partial<NuxtConfig> {
+function resolveDevServerDefaults(listenOptions: { hostname?: string }, urls: string[] = []): Partial<NuxtConfig> {
   const defaultConfig: Partial<NuxtConfig> = {}
 
   if (urls && urls.length > 0) {
@@ -1603,10 +1602,9 @@ function resolveDevServerDefaults(listenOptions: { hostname?: string, https: boo
 
   // defined hostname
   if (listenOptions.hostname) {
-    const protocol = listenOptions.https ? 'https' : 'http'
     defaultConfig.devServer = {
       cors: {
-        origin: [`${protocol}://${listenOptions.hostname}`, ...urls],
+        origin: urls.map(u => new URL(u).origin),
       },
     }
     defaultConfig.vite = defu(defaultConfig.vite, {
