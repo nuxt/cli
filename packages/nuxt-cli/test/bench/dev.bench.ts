@@ -1,11 +1,15 @@
 import type { Nuxt } from '@nuxt/schema'
 import type { Listener } from '../../src/dev/listen'
+import type { FetchResult } from './retry'
 
 import os from 'node:os'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 import { runCommand } from '@nuxt/cli'
 import { afterAll, bench, describe } from 'vitest'
+
+import { isTransientFailure } from './retry'
 
 interface RunResult {
   result: { listener: Listener, close: () => Promise<void> }
@@ -13,6 +17,7 @@ interface RunResult {
 
 const fixtureDir = fileURLToPath(new URL('../../../../playground', import.meta.url))
 const playgroundText = 'Welcome to the Nuxt CLI playground!'
+const retryDelays = [100, 500]
 
 let devServer: RunResult['result'] | undefined
 
@@ -27,13 +32,32 @@ function unexpectedResponse(url: string, response: Response, body: string): Erro
   return new Error(`Unexpected response from ${url}: ${response.status} (${contentType}): ${excerpt(body)}`)
 }
 
-async function fetchText(url: string): Promise<{ response: Response, body: string }> {
-  try {
-    const response = await fetch(url)
-    return { response, body: await response.text() }
+function describeFailure(result: FetchResult): string {
+  if ('error' in result) {
+    const cause = (result.error as { cause?: unknown }).cause
+    return cause
+      ? `${String(result.error)} (${String(cause)})`
+      : String(result.error)
   }
-  catch (error) {
-    throw new Error(`Fetching ${url} failed: ${String(error)}`, { cause: error })
+  return `${result.response.status}: ${excerpt(result.body)}`
+}
+
+// Tolerates the dev proxy reusing an expired worker socket (unjs/httpxy#182) under CodSpeed's slow instrumentation.
+async function fetchText(url: string): Promise<{ response: Response, body: string }> {
+  for (let attempt = 1; ; attempt++) {
+    const result: FetchResult = await fetch(url)
+      .then(async response => ({ response, body: await response.text() }))
+      .catch(error => ({ error }))
+    const delay = retryDelays[attempt - 1]
+    if (delay !== undefined && isTransientFailure(result)) {
+      console.warn(`[bench] retrying ${url} in ${delay}ms after attempt ${attempt} of ${retryDelays.length + 1} failed with ${describeFailure(result)}`)
+      await sleep(delay)
+      continue
+    }
+    if ('error' in result) {
+      throw new Error(`Fetching ${url} failed: ${describeFailure(result)}`, { cause: result.error })
+    }
+    return result
   }
 }
 
