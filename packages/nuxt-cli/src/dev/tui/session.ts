@@ -287,6 +287,9 @@ export function beginDevUI(options: PanelStartOptions & { start?: PanelStart } =
   }
 
   function render(): void {
+    if (torn) {
+      return
+    }
     renderPanelState(surface, state)
     reportProgramStatus(panelStateToProgramStatus(state))
   }
