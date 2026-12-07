@@ -14,6 +14,7 @@ import { parsePort, resolvePort } from '../dev/listen'
 import { formatTakeoverRefusal, takeOverServer } from '../dev/takeover'
 import { resolveDotenvFileNames } from '../utils/args'
 import { ActionableError } from '../utils/errors'
+import { httpOrigin } from '../utils/formatting'
 import { loadKit } from '../utils/kit'
 import { acquireLock, previewLockDir, updateLock } from '../utils/lockfile'
 import { logger, outro } from '../utils/logger'
@@ -306,7 +307,7 @@ const command = defineCommand({
       : recordPreview(cwd, listenPort, host)
     const previewURL = listenPort === undefined
       ? undefined
-      : `http://${host || 'localhost'}:${listenPort}/`
+      : `${httpOrigin(host || 'localhost', listenPort)}/`
     reportProgramStatus({ state: 'idle', message: previewURL ?? `Running ${previewCommand}` })
     let server: ReturnType<typeof x> | undefined
     try {
@@ -360,15 +361,12 @@ function recordPreview(rootDir: string, port: number, hostname: string | undefin
     return
   }
   const lockDir = previewLockDir(rootDir)
-  const host = hostname || 'localhost'
   const info = {
     command: 'preview' as const,
     cwd: rootDir,
     port,
     hostname,
-    url: `http://${host.includes(':') && !host.startsWith('[')
-      ? `[${host}]`
-      : host}:${port}`,
+    url: httpOrigin(hostname || 'localhost', port),
   }
   const { release } = acquireLock(lockDir, info)
   if (!release) {

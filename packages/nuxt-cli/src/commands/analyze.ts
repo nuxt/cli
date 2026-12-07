@@ -17,6 +17,7 @@ import { isAllowedHost, resolveNuxtAllowedHosts } from '../dev/host-check'
 import { resolveDotenvFileNames } from '../utils/args'
 import { overrideEnv } from '../utils/env'
 import { ActionableError } from '../utils/errors'
+import { httpOrigin } from '../utils/formatting'
 import { clearDir } from '../utils/fs'
 import { loadKit } from '../utils/kit'
 import { acquireLock, acquireOutputLock, formatLockError } from '../utils/lockfile'
@@ -381,7 +382,7 @@ export default defineCommand({
             return new Response(indexHtml, { headers })
           },
         }).ready()
-        reportProgramStatus({ state: 'idle', message: `http://${hostname}:${port}/` })
+        reportProgramStatus({ state: 'idle', message: `${httpOrigin(hostname, port)}/` })
       }
       else {
         outro('✨ Analysis build complete!')

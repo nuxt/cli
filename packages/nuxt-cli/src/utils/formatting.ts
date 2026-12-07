@@ -11,6 +11,14 @@ export function terminalLink(label: string, url: string, options: { stream?: { i
   return `\u001B]8;;${url}\u0007${label}\u001B]8;;\u0007`
 }
 
+/** Build an `http://` origin for `hostname` and `port`, bracketing IPv6 addresses. */
+export function httpOrigin(hostname: string, port: number | string): string {
+  const host = hostname.includes(':') && !hostname.startsWith('[')
+    ? `[${hostname}]`
+    : hostname
+  return `http://${host}:${port}`
+}
+
 // eslint-disable-next-line no-control-regex
 const ANSI_RE = /\u001B\[[0-9;]*m|\u001B\]8;[^\u0007]*\u0007/g
 const ANSI_AT_RE = new RegExp(ANSI_RE.source, 'y')
