@@ -1135,6 +1135,13 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
       if (Array.isArray(allowedHosts)) {
         this.#currentNuxt.options.vite.server!.allowedHosts = dedupe(allowedHosts)
       }
+      const cors = devServer.cors
+      if (this.options.listenOverrides?.hostname && Array.isArray(cors?.origin)) {
+        cors.origin = dedupe([
+          ...cors.origin,
+          ...urls.map(u => new URL(u).origin),
+        ])
+      }
     }
   }
 

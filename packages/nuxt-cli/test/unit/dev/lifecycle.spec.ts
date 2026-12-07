@@ -1087,6 +1087,30 @@ describe('dev server cors origins', () => {
       `http://127.0.0.1:${port}`,
     ])
   })
+
+  it('should allow the origin of a listener that rebinds to the configured port', async () => {
+    await mkdir(join(cwd, 'node_modules'))
+    const [hintedPort, configuredPort] = await Promise.all([0, 1].map(async () => {
+      const held = createNetServer().listen(0, '127.0.0.1')
+      await once(held, 'listening')
+      const { port } = held.address() as AddressInfo
+      held.close()
+      return port
+    }))
+    saveDevServerHint(cwd, { port: hintedPort })
+    let nuxt: FakeNuxt | undefined
+    loadNuxt.mockImplementation(({ defaults }) => Promise.resolve(nuxt = createNuxt({
+      devServer: { port: configuredPort, cors: defaults.devServer.cors },
+    })))
+    const server = createServer({
+      listenOverrides: { hostname: '127.0.0.1', showURL: false, qr: false },
+    })
+
+    await server.init()
+
+    expect((server.listener.address as AddressInfo).port).toBe(configuredPort)
+    expect(nuxt!.options.devServer.cors.origin).toContain(`http://127.0.0.1:${configuredPort}`)
+  })
 })
 
 describe('dev server config reload', () => {
