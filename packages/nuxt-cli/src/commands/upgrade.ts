@@ -19,7 +19,7 @@ import { intro, logger, outro } from '../utils/logger'
 import { cleanupNuxtDirs, nuxtVersionToGitIdentifier } from '../utils/nuxt'
 import { detectPackageManager, getLockFiles, getPackageManagerVersion } from '../utils/package-managers'
 import { relativeToProcess, resolveRootDir } from '../utils/paths'
-import { clearProgramStatus, reportProgramStatus } from '../utils/program-status'
+import { clearProgramStatus, firstErrorLine, reportProgramStatus } from '../utils/program-status'
 import { createSpinner } from '../utils/spinner'
 import { getNuxtVersion, resolveRegistryVersion } from '../utils/versions'
 import { logLevelArgs, rootDirArgs } from './_shared'
@@ -537,6 +537,12 @@ async function withInstallSpinner(
     onOutput: installLog.onOutput,
     onStatus: message => spin.message(message),
     signal: controller.signal,
+  }).catch((error: unknown) => {
+    reportProgramStatus({
+      state: 'error',
+      message: firstErrorLine(error, `${title} failed`),
+    })
+    throw error
   })
 
   if (result.success) {
