@@ -4,8 +4,8 @@ import type { DevListenOverrides } from '../dev/listen'
 import type { ActiveFork } from '../dev/pool'
 import type { DevRestartReason } from '../dev/reason'
 import type { DevUIController } from '../dev/tui/controller'
-import type { DevStatus } from '../dev/tui/panel'
 import type { NuxtDevContext } from '../dev/utils'
+import type { ProgramStatus } from '../utils/program-status'
 import type { ProgressSnapshot } from '../utils/progress-snapshot'
 
 import process from 'node:process'
@@ -542,27 +542,36 @@ async function beforeServing<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-function createPlainDevStatus() {
+/** Report the dev server's state to the terminal while the panel is not running. */
+export function createPlainDevStatus() {
   let localURL: string | undefined
-  let status: DevStatus = 'starting'
-  let reportedId: string | undefined
+  /** The state of the server's last load, with `idle` standing for the local URL. */
+  let load: ProgramStatus | undefined
+  let restarting: string | undefined
+  let reported: { id?: string, message: string } | undefined
+  let rendering: string | undefined
 
-  function reportStatus(next: DevStatus, note?: string): void {
-    status = next
-    if (next === 'ready') {
-      reportProgramStatus({ state: 'idle', message: localURL ?? 'Ready' })
-      return
+  function resolveStatus(): ProgramStatus | undefined {
+    if (restarting !== undefined) {
+      return { state: 'working', message: restarting }
     }
-    if (next === 'error') {
-      reportProgramStatus({ state: 'error', message: note || 'Error' })
-      return
+    if (reported) {
+      return { state: 'error', message: reported.message }
     }
-    reportProgramStatus({
-      state: 'working',
-      message: note || (next === 'restarting'
-        ? 'Restarting dev server'
-        : 'Compiling changes'),
-    })
+    if (load?.state !== 'idle') {
+      return load
+    }
+    if (rendering) {
+      return { state: 'working', message: `Rendering ${rendering}` }
+    }
+    return { state: 'idle', message: localURL ?? 'Ready' }
+  }
+
+  function sync(): void {
+    const status = resolveStatus()
+    if (status) {
+      reportProgramStatus(status)
+    }
   }
 
   return {
@@ -570,79 +579,69 @@ function createPlainDevStatus() {
       localURL ??= info.urls[0]?.url
     },
     reportProgress(snapshot: ProgressSnapshot) {
-      if (snapshot.status === 'loading') {
-        status = snapshot.reload ? 'building' : 'starting'
-        reportProgramStatus({
-          state: 'working',
-          progress: Math.round(snapshot.progress * 100),
-          message: snapshot.message,
-        })
-        return
-      }
       if (snapshot.status === 'error') {
-        status = 'error'
-        reportProgramStatus({
-          state: 'error',
-          message: snapshot.error?.message || 'Error',
-        })
-        return
+        load = { state: 'error', message: snapshot.error?.message || 'Error' }
       }
-      if (snapshot.pending) {
-        reportProgramStatus({
-          state: 'working',
-          message: `Rendering ${snapshot.pending.label}`,
-        })
-        return
+      else if (snapshot.status !== 'loading' && snapshot.pending) {
+        load = { state: 'working', message: `Rendering ${snapshot.pending.label}` }
       }
-      const waiting = !snapshot.serving && snapshot.message !== READY_MESSAGE
-      if (waiting) {
-        status = 'warming'
-        reportProgramStatus({
+      else if (snapshot.status === 'loading' || (!snapshot.serving && snapshot.message !== READY_MESSAGE)) {
+        load = {
           state: 'working',
           progress: Math.round(snapshot.progress * 100),
           message: snapshot.message,
-        })
-        return
+        }
       }
-      status = 'ready'
-      reportProgramStatus({ state: 'idle', message: localURL ?? 'Ready' })
+      else {
+        load = { state: 'idle' }
+      }
+      sync()
     },
     wrap(controller: DevUIController): DevUIController {
       return {
         ...controller,
         setStatus(next, note) {
           controller.setStatus(next, note)
-          reportStatus(next, note)
+          restarting = next === 'restarting'
+            ? note || 'Restarting dev server'
+            : undefined
+          if (next === 'ready') {
+            reported = undefined
+            load = { state: 'idle' }
+          }
+          else if (next === 'error') {
+            load = { state: 'error', message: note || 'Error' }
+          }
+          else if (next !== 'restarting') {
+            load = { state: 'working', message: note || 'Compiling changes' }
+          }
+          sync()
         },
         settleRestart() {
           controller.settleRestart()
-          if (status === 'restarting') {
-            reportStatus('ready')
-          }
+          restarting = undefined
+          sync()
         },
         pushReport(report) {
           controller.pushReport(report)
-          reportedId = report.id
-          reportStatus('error', firstErrorLine(report.message, 'Error'))
+          reported = {
+            id: report.id,
+            message: firstErrorLine(report.message, 'Error'),
+          }
+          sync()
         },
         clearReport(id) {
           controller.clearReport(id)
-          if (id !== undefined && id !== reportedId) {
+          if (id !== undefined && id !== reported?.id) {
             return
           }
-          reportedId = undefined
-          if (status === 'error') {
-            reportStatus('ready')
-          }
+          reported = undefined
+          sync()
         },
         setRendering(pending, awaiting) {
           controller.setRendering(pending, awaiting)
-          if (pending) {
-            reportProgramStatus({ state: 'working', message: `Rendering ${pending.label}` })
-          }
-          else if (status === 'ready') {
-            reportProgramStatus({ state: 'idle', message: localURL ?? 'Ready' })
-          }
+          rendering = pending?.label
+          sync()
         },
       }
     },
