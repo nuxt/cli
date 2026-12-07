@@ -130,6 +130,9 @@ function devForkParentPid(): number | undefined {
 
 const TRAILING_SLASH_RE = /\/$/
 
+/** Nuxt's own `devServer.cors.origin` default, which an injected `origin` array replaces. */
+const LOCALHOST_ORIGIN_RE = /^https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/
+
 /**
  * `built` distinguishes a builder that declared it has no dev server from one
  * that built without leaving a server behind.
@@ -806,9 +809,8 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
     }
 
     if (urls) {
-      // Pass hostname and https info for proper CORS and allowedHosts setup
       const hostname = this.options.listenOverrides?.hostname
-      loadOptions.defaults = resolveDevServerDefaults({ hostname, https: !!this.listener?.https }, urls)
+      loadOptions.defaults = resolveDevServerDefaults({ hostname }, urls)
     }
 
     // A default rather than an override, so a project can still opt out.
@@ -1132,6 +1134,13 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
       const allowedHosts = this.#currentNuxt.options.vite.server?.allowedHosts
       if (Array.isArray(allowedHosts)) {
         this.#currentNuxt.options.vite.server!.allowedHosts = dedupe(allowedHosts)
+      }
+      const cors = devServer.cors
+      if (this.options.listenOverrides?.hostname && Array.isArray(cors?.origin)) {
+        cors.origin = dedupe([
+          ...cors.origin,
+          ...urls.map(u => new URL(u).origin),
+        ])
       }
     }
   }
@@ -1590,7 +1599,7 @@ interface DevServerAllowedHosts {
  * Vite leaves out of its dependency optimiser hash. A port-derived or per-run
  * value anywhere else would re-optimise dependencies on every start.
  */
-function resolveDevServerDefaults(listenOptions: { hostname?: string, https: boolean }, urls: string[] = []): Partial<NuxtConfig> {
+function resolveDevServerDefaults(listenOptions: { hostname?: string }, urls: string[] = []): Partial<NuxtConfig> {
   const defaultConfig: Partial<NuxtConfig> = {}
 
   if (urls && urls.length > 0) {
@@ -1603,10 +1612,9 @@ function resolveDevServerDefaults(listenOptions: { hostname?: string, https: boo
 
   // defined hostname
   if (listenOptions.hostname) {
-    const protocol = listenOptions.https ? 'https' : 'http'
     defaultConfig.devServer = {
       cors: {
-        origin: [`${protocol}://${listenOptions.hostname}`, ...urls],
+        origin: urls.map(u => new URL(u).origin),
       },
     }
     defaultConfig.vite = defu(defaultConfig.vite, {
@@ -1636,7 +1644,10 @@ function resolveDevServerDefaults(listenOptions: { hostname?: string, https: boo
   }
   const corsOrigin = defaultConfig.devServer?.cors?.origin
   if (Array.isArray(corsOrigin)) {
-    defaultConfig.devServer!.cors!.origin = dedupe(corsOrigin)
+    defaultConfig.devServer!.cors!.origin = [
+      LOCALHOST_ORIGIN_RE,
+      ...dedupe(corsOrigin),
+    ]
   }
 
   return defaultConfig

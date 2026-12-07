@@ -1030,6 +1030,89 @@ describe('dev server allowed hosts', () => {
   })
 })
 
+describe('dev server cors origins', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  async function resolveCorsOrigins() {
+    const server = createServer()
+    await server.init()
+    await server.load(true, { type: 'shortcut' })
+    const { port } = server.listener.address as AddressInfo
+    return { port, origin: loadNuxt.mock.lastCall![0].defaults.devServer.cors.origin }
+  }
+
+  it('should pass the listener origin with its port as a `devServer.cors` default', async () => {
+    const { port, origin } = await resolveCorsOrigins()
+
+    expect(origin).toEqual([
+      expect.any(RegExp),
+      `http://127.0.0.1:${port}`,
+    ])
+  })
+
+  it('should keep localhost origins allowed alongside the listener origin', async () => {
+    const { origin } = await resolveCorsOrigins()
+    const isAllowed = (value: string) => origin.some((entry: string | RegExp) => typeof entry === 'string'
+      ? entry === value
+      : entry.test(value))
+
+    expect(isAllowed('http://localhost:5173')).toBe(true)
+    expect(isAllowed('http://[::1]:3000')).toBe(true)
+    expect(isAllowed('http://example.test')).toBe(false)
+  })
+
+  it('should leave the base URL out of the `devServer.cors` defaults', async () => {
+    loadNuxt.mockImplementation(() => Promise.resolve(createNuxt({
+      app: { baseURL: '/app/', buildAssetsDir: '/_nuxt/' },
+    })))
+
+    const { port, origin } = await resolveCorsOrigins()
+
+    expect(origin).toEqual([
+      expect.any(RegExp),
+      `http://127.0.0.1:${port}`,
+    ])
+  })
+
+  it('should pass each portless origin once as a `devServer.cors` default', async () => {
+    vi.stubEnv('PORTLESS_URL', 'https://myapp.localhost/')
+
+    const { port, origin } = await resolveCorsOrigins()
+
+    expect(origin).toEqual([
+      expect.any(RegExp),
+      'https://myapp.localhost',
+      `http://127.0.0.1:${port}`,
+    ])
+  })
+
+  it('should allow the origin of a listener that rebinds to the configured port', async () => {
+    await mkdir(join(cwd, 'node_modules'))
+    const [hintedPort, configuredPort] = await Promise.all([0, 1].map(async () => {
+      const held = createNetServer().listen(0, '127.0.0.1')
+      await once(held, 'listening')
+      const { port } = held.address() as AddressInfo
+      held.close()
+      return port
+    }))
+    saveDevServerHint(cwd, { port: hintedPort })
+    let nuxt: FakeNuxt | undefined
+    loadNuxt.mockImplementation(({ defaults }) => Promise.resolve(nuxt = createNuxt({
+      devServer: { port: configuredPort, cors: defaults.devServer.cors },
+    })))
+    const server = createServer({
+      listenOverrides: { hostname: '127.0.0.1', showURL: false, qr: false },
+    })
+
+    await server.init()
+
+    expect((server.listener.address as AddressInfo).port).toBe(configuredPort)
+    expect(nuxt!.options.devServer.cors.origin).toContain(`http://127.0.0.1:${configuredPort}`)
+  })
+})
+
 describe('dev server config reload', () => {
   function stubConfigDiff(changedKeys: string[]) {
     diffNuxtConfig.mockImplementation(() => changedKeys.map(label => ({
