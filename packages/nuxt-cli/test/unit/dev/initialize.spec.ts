@@ -210,6 +210,32 @@ describe('initialize', () => {
     expect(restarted).toHaveBeenCalledWith({ type: 'hook' })
   })
 
+  it('should print app error reports and still forward them without the panel', async () => {
+    const written: string[] = []
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
+      written.push(String(chunk))
+      return true
+    })
+    const { onReport, onReportClear } = await initialize(context())
+    const reports: unknown[] = []
+    const cleared: unknown[] = []
+    onReport(report => reports.push(report))
+    onReportClear(id => cleared.push(id))
+
+    const report = {
+      id: 'r1',
+      name: 'TypeError',
+      message: 'boom',
+      ansi: 'TypeError: boom',
+    }
+    devServers[0].emit('report', report)
+    devServers[0].emit('report:clear', 'r1')
+
+    expect(written.join('')).toContain('TypeError: boom')
+    expect(reports).toEqual([report])
+    expect(cleared).toEqual(['r1'])
+  })
+
   it('should replay the latest stack and forward later ones', async () => {
     const { onStack } = await initialize(context(), { captureUIEvents: true })
     devServers[0].emit('stack', { builder: 'vite', server: 'nitro' })

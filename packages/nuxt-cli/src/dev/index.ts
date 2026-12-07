@@ -350,7 +350,7 @@ export async function initialize(devContext: NuxtDevContext, ctx: InitializeOpti
     if (ipc.enabled) {
       ipc.send({ type: 'nuxt:internal:dev:report', report })
     }
-    else if (captureUIEvents) {
+    else {
       reports.emit(report)
     }
     // Verbatim: the rendering carries its own marker and colours.
@@ -362,7 +362,7 @@ export async function initialize(devContext: NuxtDevContext, ctx: InitializeOpti
     if (ipc.enabled) {
       ipc.send({ type: 'nuxt:internal:dev:report:clear', id })
     }
-    else if (captureUIEvents) {
+    else {
       reportsCleared.emit(id)
     }
   })
