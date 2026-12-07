@@ -305,9 +305,9 @@ const command = defineCommand({
     const previewLock = listenPort === undefined
       ? undefined
       : recordPreview(cwd, listenPort, host)
-    const previewURL = listenPort === undefined
-      ? undefined
-      : `${httpOrigin(host || 'localhost', listenPort)}/`
+    const previewURL = listenPort
+      ? `${httpOrigin(host || 'localhost', listenPort)}/`
+      : undefined
     reportProgramStatus({ state: 'idle', message: previewURL ?? `Running ${previewCommand}` })
     let server: ReturnType<typeof x> | undefined
     try {
