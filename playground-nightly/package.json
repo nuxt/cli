@@ -9,7 +9,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "nuxt": "npm:nuxt-nightly@5.0.0-2612060732-32efdf0",
+    "nuxt": "npm:nuxt-nightly@5.0.0-2612060857-d98b09d",
     "vue": "^3.5.46",
     "vue-router": "^5.5.3"
   },
