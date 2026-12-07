@@ -110,6 +110,11 @@ const DOCS: DocEntry[] = [
     command: ['docs'],
   },
   {
+    id: 'feedback',
+    file: 'feedback.md',
+    command: ['feedback'],
+  },
+  {
     id: 'generate',
     file: 'generate.md',
     command: ['generate'],

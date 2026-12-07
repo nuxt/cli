@@ -35,7 +35,7 @@ describe('help', () => {
     expect(await usage(main)).toMatchInlineSnapshot(`
       "Nuxt CLI (nuxt v0.0.0)
 
-      USAGE nuxt [OPTIONS] [COMMAND] add|add-template|analyze|build|cleanup|curl|dev|devtools|docs|generate|info|module|prepare|preview|task|test|typecheck|upgrade
+      USAGE nuxt [OPTIONS] [COMMAND] add|add-template|analyze|build|cleanup|curl|dev|devtools|docs|feedback|generate|info|module|prepare|preview|task|test|typecheck|upgrade
 
       ARGUMENTS
 
@@ -56,6 +56,7 @@ describe('help', () => {
                  dev    Run Nuxt development server                                     
             devtools    Enable or disable devtools in a Nuxt project                    
                 docs    Search or open the Nuxt documentation                           
+            feedback    Open a Nuxt feedback report drafted by a coding agent for review
             generate    Build Nuxt and prerender all routes                             
                 info    Get information about Nuxt project                              
               module    Manage Nuxt modules                                             
