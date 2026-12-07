@@ -58,6 +58,24 @@ describe('plain dev status', () => {
     expect(reportProgramStatus).toHaveBeenLastCalledWith({ state: 'idle', message: 'http://localhost:3000/' })
   })
 
+  it('should report the address the server settles on', () => {
+    const plain = createPlainDevStatus()
+    plain.reportListening({
+      urls: [
+        { url: 'http://localhost:3000/' },
+      ],
+    })
+    plain.reportProgress(snapshot({}))
+
+    plain.reportListening({
+      urls: [
+        { url: 'https://localhost:4000/' },
+      ],
+    })
+
+    expect(reportProgramStatus).toHaveBeenLastCalledWith({ state: 'idle', message: 'https://localhost:4000/' })
+  })
+
   it('should keep a failed load after a failed restart', () => {
     const plain = createPlainDevStatus()
     const ui = plain.wrap(NOOP_CONTROLLER)

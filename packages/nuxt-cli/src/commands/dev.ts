@@ -576,7 +576,8 @@ export function createPlainDevStatus() {
 
   return {
     reportListening(info: { urls: Array<{ url: string }> }) {
-      localURL ??= info.urls[0]?.url
+      localURL = info.urls[0]?.url ?? localURL
+      sync()
     },
     reportProgress(snapshot: ProgressSnapshot) {
       if (snapshot.status === 'error') {
