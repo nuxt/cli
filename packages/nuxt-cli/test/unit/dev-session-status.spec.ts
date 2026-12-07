@@ -5,7 +5,7 @@ import process from 'node:process'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { beginDevUI } from '../../src/dev/tui/session'
-import { resetProgramStatus } from '../../src/utils/program-status'
+import { pushBlockedStatus, resetProgramStatus } from '../../src/utils/program-status'
 
 const background = vi.hoisted(() => ({
   resolve: (_value: TerminalBackground) => {},
@@ -80,4 +80,26 @@ it('should not report status when the background reply arrives after teardown', 
   await new Promise(resolve => setImmediate(resolve))
 
   expect(statuses().at(-1)).toContain('state=clear')
+})
+
+it('should report a crash as an error even while a prompt is open', () => {
+  const before = new Set(process.listeners('uncaughtException'))
+  const session = beginDevUI({ ci: false, test: false, version: '4.5.2' })!
+  const onFatal = process.listeners('uncaughtException').find(listener => !before.has(listener))!
+  const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never)
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  pushBlockedStatus({ kind: 'question', message: 'Install dependencies?' })
+  expect(statuses().at(-1)).toContain('state=blocked')
+
+  try {
+    onFatal(new Error('boom'), 'uncaughtException')
+
+    expect(exit).toHaveBeenCalledWith(1)
+    expect(statuses().at(-1)).toBe(`\u001B]7501;state=error:app=nuxt:msg=${btoa('boom')}\u001B\\`)
+  }
+  finally {
+    session.teardown()
+    exit.mockRestore()
+    error.mockRestore()
+  }
 })

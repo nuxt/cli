@@ -196,7 +196,7 @@ export interface DevUISession {
    */
   reportListening: (info: { urls: ListenURL[], confirmed: boolean }) => void
   /** Give the terminal back. Idempotent; extended by the controller. */
-  teardown: (options?: { keep?: boolean, clearStatus?: boolean }) => void
+  teardown: (options?: { keep?: boolean }) => void
   /** Additional work to run inside {@link teardown}, in reverse order. */
   onTeardown: (task: () => void) => void
 }
@@ -207,8 +207,8 @@ let current: DevUISession | undefined
 let retargetCurrent: ((options: { cwd?: string, version?: string }) => void) | undefined
 
 /** Give the terminal back, if this process has taken it. */
-export function teardownDevUI(options?: { keep?: boolean, clearStatus?: boolean }): void {
-  current?.teardown(options)
+export function teardownDevUI(): void {
+  current?.teardown()
 }
 
 /**
@@ -559,7 +559,7 @@ export function beginDevUI(options: PanelStartOptions & { start?: PanelStart } =
     },
   }
 
-  function teardown(teardownOptions: { keep?: boolean, clearStatus?: boolean } = {}): void {
+  function teardown(teardownOptions: { keep?: boolean } = {}): void {
     if (torn) {
       return
     }
@@ -586,9 +586,7 @@ export function beginDevUI(options: PanelStartOptions & { start?: PanelStart } =
       surface.writeRaw(`${render()}\n`)
     }
     surface.close({ keep: teardownOptions.keep })
-    if (teardownOptions.clearStatus !== false) {
-      clearProgramStatus()
-    }
+    clearProgramStatus()
     consola.removeReporter(reporter)
     setLoggerImpl()
     for (const [event, handler] of handlers) {
@@ -661,7 +659,7 @@ export function beginDevUI(options: PanelStartOptions & { start?: PanelStart } =
     if (process.listeners('uncaughtException').some(listener => (listener as { [KEEPS_PROCESS_ALIVE]?: boolean })[KEEPS_PROCESS_ALIVE])) {
       return
     }
-    teardown({ clearStatus: false })
+    teardown()
     reportProgramStatus({
       state: 'error',
       message: firstErrorLine(error, 'Dev server crashed'),

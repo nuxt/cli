@@ -195,7 +195,7 @@ const command = defineCommand({
     }))
     if (takeover.action === 'refused') {
       const refusal = formatTakeoverRefusal(takeover.existing, takeover.reason)
-      await teardownDevUI({ clearStatus: false })
+      await teardownDevUI()
       reportProgramStatus({ state: 'error', message: refusal })
       logger.error(refusal)
       process.exit(1)
@@ -282,7 +282,7 @@ const command = defineCommand({
     }).catch((error: unknown) => {
       // The panel is mid-startup and holding the terminal, so it has to give it
       // back before the error is printed under it.
-      session?.teardown({ clearStatus: false })
+      session?.teardown()
       reportProgramStatus({
         state: 'error',
         message: firstErrorLine(error, 'Failed to start dev server'),
@@ -479,7 +479,7 @@ const command = defineCommand({
         if (!handover) {
           // The outgoing server is already closed, so there is nothing left to
           // serve the app and no watcher left to trigger another attempt.
-          session?.teardown({ clearStatus: false })
+          session?.teardown()
           reportProgramStatus({ state: 'error', message: `Could not restart the dev server: ${detail}` })
           logger.error(`Could not restart the dev server: ${detail}`)
           process.exit(1)
@@ -533,7 +533,7 @@ async function beforeServing<T>(work: () => Promise<T>): Promise<T> {
     return await work()
   }
   catch (error) {
-    await teardownDevUI({ clearStatus: false })
+    await teardownDevUI()
     reportProgramStatus({
       state: 'error',
       message: firstErrorLine(error, 'Failed to start dev server'),
