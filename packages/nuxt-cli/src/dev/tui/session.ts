@@ -1,8 +1,9 @@
+import type { ProgramStatus } from '../../utils/program-status'
 import type { ProgressSnapshot } from '../../utils/progress-snapshot'
 import type { ListenURL } from '../listen'
 import type { DevLogEvent, PrintedLog } from './events'
 import type { PanelStart, PanelStartOptions } from './first-frame'
-import type { PanelState } from './panel'
+import type { DevStatus, PanelState } from './panel'
 
 import process from 'node:process'
 import { formatWithOptions, styleText } from 'node:util'
@@ -12,6 +13,7 @@ import { consola } from 'consola'
 import { KEEPS_PROCESS_ALIVE } from '../../utils/errors'
 import { stripAnsi } from '../../utils/formatting'
 import { debug, isEmittingCliLog, setLoggerImpl } from '../../utils/logger'
+import { clearProgramStatus, firstErrorLine, reportProgramStatus } from '../../utils/program-status'
 import { READY_MESSAGE } from '../../utils/progress-snapshot'
 import { registerUnseenOutput } from '../../utils/screen'
 import { startupElapsedMs } from '../../utils/startup-clock'
@@ -27,6 +29,65 @@ import { resolveDevUISupport } from './support'
 import { PanelSurface } from './surface'
 
 const SHOW_CURSOR = '\u001B[?25h'
+
+const PANEL_HINT_SUFFIX_RE = / · press \S+ to .+$/i
+const AUTH_NOTICE_RE = /\b(?:auth|login|sign\s*in|token|code|password|credential)\b/i
+
+const DEFAULT_STATUS_MESSAGES: Record<DevStatus, string> = {
+  starting: 'Starting Nuxt',
+  building: 'Compiling changes',
+  warming: 'Compiling the first request',
+  restarting: 'Restarting dev server',
+  ready: 'Ready',
+  error: 'Error',
+}
+
+/** Map the dev panel's current state to an OSC 7501 program status report. */
+export function panelStateToProgramStatus(state: PanelState): ProgramStatus {
+  if (state.notice?.label && state.notice.label !== 'WARNING') {
+    const hint = `${state.notice.label} ${state.notice.text}`
+    return {
+      state: 'blocked',
+      kind: AUTH_NOTICE_RE.test(hint)
+        ? 'auth'
+        : 'permission',
+      message: state.notice.text,
+    }
+  }
+  if (state.task) {
+    return {
+      state: 'working',
+      message: state.task.label,
+    }
+  }
+  if (state.status === 'error') {
+    const cleaned = state.note?.replace(PANEL_HINT_SUFFIX_RE, '').trim()
+    return {
+      state: 'error',
+      message: cleaned || DEFAULT_STATUS_MESSAGES.error,
+    }
+  }
+  if (state.status !== 'ready') {
+    return {
+      state: 'working',
+      progress: state.progress !== undefined
+        ? Math.round(state.progress * 100)
+        : undefined,
+      message: state.note || DEFAULT_STATUS_MESSAGES[state.status],
+    }
+  }
+  if (state.rendering) {
+    return {
+      state: 'working',
+      message: `Rendering ${state.rendering.label}`,
+    }
+  }
+  const url = state.urls?.find(entry => !entry.pending)?.url ?? state.urls?.[0]?.url
+  return {
+    state: 'idle',
+    message: url ?? DEFAULT_STATUS_MESSAGES.ready,
+  }
+}
 
 /** Long enough for a forwarded log to be paired with its printed output. */
 const ERROR_SURFACE_DELAY_MS = 60
@@ -135,7 +196,7 @@ export interface DevUISession {
    */
   reportListening: (info: { urls: ListenURL[], confirmed: boolean }) => void
   /** Give the terminal back. Idempotent; extended by the controller. */
-  teardown: (options?: { keep?: boolean }) => void
+  teardown: (options?: { keep?: boolean, clearStatus?: boolean }) => void
   /** Additional work to run inside {@link teardown}, in reverse order. */
   onTeardown: (task: () => void) => void
 }
@@ -146,8 +207,8 @@ let current: DevUISession | undefined
 let retargetCurrent: ((options: { cwd?: string, version?: string }) => void) | undefined
 
 /** Give the terminal back, if this process has taken it. */
-export function teardownDevUI(): void {
-  current?.teardown()
+export function teardownDevUI(options?: { keep?: boolean, clearStatus?: boolean }): void {
+  current?.teardown(options)
 }
 
 /**
@@ -227,6 +288,7 @@ export function beginDevUI(options: PanelStartOptions & { start?: PanelStart } =
 
   function render(): void {
     renderPanelState(surface, state)
+    reportProgramStatus(panelStateToProgramStatus(state))
   }
 
   // Startup questions are asked before the controller exists, so the terminal
@@ -494,7 +556,7 @@ export function beginDevUI(options: PanelStartOptions & { start?: PanelStart } =
     },
   }
 
-  function teardown(teardownOptions: { keep?: boolean } = {}): void {
+  function teardown(teardownOptions: { keep?: boolean, clearStatus?: boolean } = {}): void {
     if (torn) {
       return
     }
@@ -521,6 +583,9 @@ export function beginDevUI(options: PanelStartOptions & { start?: PanelStart } =
       surface.writeRaw(`${render()}\n`)
     }
     surface.close({ keep: teardownOptions.keep })
+    if (teardownOptions.clearStatus !== false) {
+      clearProgramStatus()
+    }
     consola.removeReporter(reporter)
     setLoggerImpl()
     for (const [event, handler] of handlers) {
@@ -593,7 +658,11 @@ export function beginDevUI(options: PanelStartOptions & { start?: PanelStart } =
     if (process.listeners('uncaughtException').some(listener => (listener as { [KEEPS_PROCESS_ALIVE]?: boolean })[KEEPS_PROCESS_ALIVE])) {
       return
     }
-    teardown()
+    teardown({ clearStatus: false })
+    reportProgramStatus({
+      state: 'error',
+      message: firstErrorLine(error, 'Dev server crashed'),
+    })
     console.error(error)
     process.exit(1)
   }
@@ -632,6 +701,9 @@ export function beginDevUI(options: PanelStartOptions & { start?: PanelStart } =
   if (!options.start) {
     render()
     surface.padToBottom()
+  }
+  else {
+    reportProgramStatus(panelStateToProgramStatus(state))
   }
   return session
 }

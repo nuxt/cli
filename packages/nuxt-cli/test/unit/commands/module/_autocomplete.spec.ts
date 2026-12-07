@@ -7,8 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // Mock std-env before importing the module
 const mockHasTTY = vi.hoisted(() => ({ value: true }))
 
-vi.mock('std-env', () => ({
-  hasTTY: mockHasTTY.value,
+vi.mock('std-env', async importOriginal => ({
+  ...await importOriginal<typeof import('std-env')>(),
+  get hasTTY() {
+    return mockHasTTY.value
+  },
 }))
 
 // Mock @clack/prompts
@@ -84,12 +87,8 @@ describe('selectModulesAutocomplete', () => {
 
   describe('tTY handling', () => {
     it('should return empty result when not in TTY environment', async () => {
-      // Re-mock std-env with hasTTY = false
-      vi.doMock('std-env', () => ({
-        hasTTY: false,
-      }))
+      mockHasTTY.value = false
 
-      // Re-import the module to get the new mock
       const { selectModulesAutocomplete } = await import('../../../../src/commands/module/_autocomplete')
 
       const modules = [
@@ -102,10 +101,6 @@ describe('selectModulesAutocomplete', () => {
     })
 
     it('should proceed with prompts when in TTY environment', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       // Mock autocompleteMultiselect to return empty array
       mockAutocompleteMultiselect.mockResolvedValueOnce([])
 
@@ -123,10 +118,6 @@ describe('selectModulesAutocomplete', () => {
 
   describe('module sorting', () => {
     it('should sort official modules before community modules', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       let capturedOptions: any[] = []
 
       mockAutocompleteMultiselect.mockImplementation(async (opts: any) => {
@@ -156,10 +147,6 @@ describe('selectModulesAutocomplete', () => {
 
   describe('module selection', () => {
     it('should return selected modules when user selects and confirms', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       // Simulate: user selects modules and confirms
       mockAutocompleteMultiselect.mockResolvedValueOnce(['@nuxt/ui'])
 
@@ -178,10 +165,6 @@ describe('selectModulesAutocomplete', () => {
     })
 
     it('should allow selecting multiple modules', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       mockAutocompleteMultiselect.mockResolvedValueOnce(['@nuxt/ui', '@nuxt/icon', '@nuxt/image'])
 
       const { selectModulesAutocomplete } = await import('../../../../src/commands/module/_autocomplete')
@@ -203,10 +186,6 @@ describe('selectModulesAutocomplete', () => {
 
   describe('cancellation handling', () => {
     it('should return cancelled true when user cancels', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       const cancelSymbol = Symbol('cancel')
       mockAutocompleteMultiselect.mockResolvedValueOnce(cancelSymbol)
       mockIsCancel.mockReturnValueOnce(true)
@@ -224,10 +203,6 @@ describe('selectModulesAutocomplete', () => {
 
   describe('custom message', () => {
     it('should use custom message when provided', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       let capturedMessage = ''
       mockAutocompleteMultiselect.mockImplementation(async (opts: any) => {
         capturedMessage = opts.message
@@ -248,10 +223,6 @@ describe('selectModulesAutocomplete', () => {
     })
 
     it('should use default message when not provided', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       let capturedMessage = ''
       mockAutocompleteMultiselect.mockImplementation(async (opts: any) => {
         capturedMessage = opts.message
@@ -272,10 +243,6 @@ describe('selectModulesAutocomplete', () => {
 
   describe('filter function', () => {
     it('should pass filter function to autocompleteMultiselect', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       let capturedFilter: ((search: string, option: any) => boolean) | undefined
       mockAutocompleteMultiselect.mockImplementation(async (opts: any) => {
         capturedFilter = opts.filter
@@ -296,10 +263,6 @@ describe('selectModulesAutocomplete', () => {
     })
 
     it('should return true for all options when search is empty', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       let capturedFilter: ((search: string, option: any) => boolean) | undefined
 
       mockAutocompleteMultiselect.mockImplementation(async (opts: any) => {
@@ -322,10 +285,6 @@ describe('selectModulesAutocomplete', () => {
     })
 
     it('should filter options based on fuzzy search', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       let capturedFilter: ((search: string, option: any) => boolean) | undefined
 
       mockAutocompleteMultiselect.mockImplementation(async (opts: any) => {
@@ -348,10 +307,6 @@ describe('selectModulesAutocomplete', () => {
     })
 
     it('should keep every match, not just the first handful', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       let capturedFilter: ((search: string, option: any) => boolean) | undefined
 
       mockAutocompleteMultiselect.mockImplementation(async (opts: any) => {
@@ -373,10 +328,6 @@ describe('selectModulesAutocomplete', () => {
     })
 
     it('should keep low-scoring subsequence matches', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       let capturedFilter: ((search: string, option: any) => boolean) | undefined
 
       mockAutocompleteMultiselect.mockImplementation(async (opts: any) => {
@@ -398,10 +349,6 @@ describe('selectModulesAutocomplete', () => {
 
   describe('options structure', () => {
     it('should create options with correct structure', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       let capturedOptions: any[] = []
       mockAutocompleteMultiselect.mockImplementation(async (opts: any) => {
         capturedOptions = opts.options.call({ userInput: '' })
@@ -425,10 +372,6 @@ describe('selectModulesAutocomplete', () => {
     })
 
     it('should show a description on every option, not only the focused one', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       let capturedOptions: any[] = []
       mockAutocompleteMultiselect.mockImplementation(async (opts: any) => {
         capturedOptions = opts.options.call({ userInput: '' })
@@ -452,10 +395,6 @@ describe('selectModulesAutocomplete', () => {
     })
 
     it('should highlight the matched part of the name as the user types', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       let capturedOptions: any[] = []
       mockAutocompleteMultiselect.mockImplementation(async (opts: any) => {
         capturedOptions = opts.options.call({ userInput: 'img' })
@@ -475,10 +414,6 @@ describe('selectModulesAutocomplete', () => {
     })
 
     it('should truncate descriptions to the terminal width', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       Object.defineProperty(process.stdout, 'columns', { value: 60, writable: true, configurable: true })
 
       let capturedOptions: any[] = []
@@ -504,10 +439,6 @@ describe('selectModulesAutocomplete', () => {
     })
 
     it('should set required to false', async () => {
-      vi.doMock('std-env', () => ({
-        hasTTY: true,
-      }))
-
       let capturedRequired: boolean | undefined
       mockAutocompleteMultiselect.mockImplementation(async (opts: any) => {
         capturedRequired = opts.required

@@ -75,9 +75,9 @@ export async function beginDevUI(options: DevUIOptions = {}): Promise<DevUISessi
 }
 
 /** Give the terminal back, so something else can report on a clean screen. */
-export async function teardownDevUI(): Promise<void> {
+export async function teardownDevUI(options?: { keep?: boolean, clearStatus?: boolean }): Promise<void> {
   const { teardownDevUI } = await import('./session')
-  teardownDevUI()
+  teardownDevUI(options)
 }
 
 /** The interactive controller, or the line-based shortcuts and a no-op. */

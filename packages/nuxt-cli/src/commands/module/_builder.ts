@@ -11,6 +11,7 @@ import { x } from 'tinyexec'
 
 import { ActionableError } from '../../utils/errors'
 import { resolveRootDir } from '../../utils/paths'
+import { firstErrorLine, reportProgramStatus } from '../../utils/program-status'
 import { withNodePath } from '../../utils/resolve-nuxt'
 import { globalCwdArgs } from '../_shared'
 
@@ -36,13 +37,31 @@ export function defineModuleBuilderCommand<T extends ArgsDef>(name: 'build' | 'p
       ...args,
     },
     async run(ctx) {
-      const bin = resolveModuleBuilderBin(resolveRootDir(ctx.args), name)
-      const result = await x(process.execPath, [bin, name, ...ctx.rawArgs], {
-        nodeOptions: { stdio: 'inherit' },
-        throwOnError: false,
-      })
-      if (result.exitCode !== 0) {
-        process.exit(result.exitCode ?? 1)
+      const action = name === 'build'
+        ? 'Building'
+        : 'Preparing'
+      const completed = name === 'build'
+        ? 'Module build complete'
+        : 'Module prepared'
+      reportProgramStatus({ state: 'working', message: `${action} module` })
+      try {
+        const bin = resolveModuleBuilderBin(resolveRootDir(ctx.args), name)
+        const result = await x(process.execPath, [bin, name, ...ctx.rawArgs], {
+          nodeOptions: { stdio: 'inherit' },
+          throwOnError: false,
+        })
+        if (result.exitCode !== 0) {
+          reportProgramStatus({ state: 'error', message: `Module ${name} failed` })
+          process.exit(result.exitCode ?? 1)
+        }
+        reportProgramStatus({ state: 'done', message: completed })
+      }
+      catch (error) {
+        reportProgramStatus({
+          state: 'error',
+          message: firstErrorLine(error, `Module ${name} failed`),
+        })
+        throw error
       }
     },
   })

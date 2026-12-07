@@ -15,9 +15,11 @@ import { readPackageJSON, readTSConfig } from 'pkg-types'
 import { hasTTY } from 'std-env'
 import { x } from 'tinyexec'
 
+import { askQuestion } from '../utils/console'
 import { formatDuration } from '../utils/formatting'
 import { logger } from '../utils/logger'
 import { resolveRootDir } from '../utils/paths'
+import { firstErrorLine, reportProgramStatus } from '../utils/program-status'
 import { withNodePath } from '../utils/resolve-nuxt'
 import { createSpinner } from '../utils/spinner'
 import { discardBuildInfo, resolveCacheKey, resolveIncrementalArgs } from '../utils/typecheck-cache'
@@ -186,18 +188,29 @@ export default defineCommand({
     // Overrides may not be serialisable, so they are applied in this process.
     const hasOverrides = Object.keys(ctx.data?.overrides ?? {}).length > 0
     const { writeTypes, writeTypesInChild } = await import('../utils/write-types')
-    const [tsConfig] = await Promise.all([
-      readTSConfig(cwd).catch(() => ({} as TSConfig)),
-      (hasOverrides ? writeTypes : writeTypesInChild)({
-        cwd,
-        dotenv: ctx.args.dotenv,
-        logLevel: ctx.args.logLevel as 'silent' | 'info' | 'verbose',
-        overrides: {
-          ...ctx.data?.overrides,
-          ...(ctx.args.extends.length > 0 && { extends: ctx.args.extends }),
-        },
-      }),
-    ])
+    reportProgramStatus({ state: 'working', message: 'Generating types' })
+    let tsConfig: TSConfig
+    try {
+      ;[tsConfig] = await Promise.all([
+        readTSConfig(cwd).catch(() => ({} as TSConfig)),
+        (hasOverrides ? writeTypes : writeTypesInChild)({
+          cwd,
+          dotenv: ctx.args.dotenv,
+          logLevel: ctx.args.logLevel as 'silent' | 'info' | 'verbose',
+          overrides: {
+            ...ctx.data?.overrides,
+            ...(ctx.args.extends.length > 0 && { extends: ctx.args.extends }),
+          },
+        }),
+      ])
+    }
+    catch (error) {
+      reportProgramStatus({
+        state: 'error',
+        message: firstErrorLine(error, 'Failed to generate types'),
+      })
+      throw error
+    }
 
     const useProjectReferences = ctx.args.build ?? supportsProjectReferences(tsConfig)
 
@@ -224,6 +237,7 @@ export default defineCommand({
       ? resolveCheckerHeap()
       : undefined
     const start = Date.now()
+    reportProgramStatus({ state: 'working', message: `Type-checking with ${backend.label}` })
     const proc = x(typechecker.bin, args, {
       nodeOptions: {
         stdio: 'inherit',
@@ -242,6 +256,7 @@ export default defineCommand({
 
     if (signal) {
       const exitCode = reportKilledChecker(signal, duration, heap?.limit)
+      reportProgramStatus({ state: 'error', message: `Type-checking killed by ${signal} after ${duration}` })
       process.exitCode = result.exitCode ?? exitCode
       return
     }
@@ -250,12 +265,14 @@ export default defineCommand({
       if (hasTTY) {
         logger.success(`Type check passed in ${styleText('cyan', duration)}.`)
       }
+      reportProgramStatus({ state: 'done', message: `Type check passed in ${duration}` })
       return
     }
 
     if (hasTTY) {
       logger.error(`Type check failed in ${styleText('cyan', duration)}.`)
     }
+    reportProgramStatus({ state: 'error', message: `Type check failed in ${duration}` })
     process.exitCode = result.exitCode ?? 1
   },
 })
@@ -431,7 +448,7 @@ async function promptTypeCheckerInstall(cwd: string, preferred?: TypeChecker): P
   if (!selected) {
     logger.warn(`No type checker found for ${styleText('cyan', 'nuxt typecheck')}.`)
 
-    const answer = await select<TypeChecker>({
+    const answer = await askQuestion(() => select<TypeChecker>({
       message: 'Which type checker would you like to use?',
       options: CHECKER_PRIORITY.map(name => ({
         value: name,
@@ -439,7 +456,7 @@ async function promptTypeCheckerInstall(cwd: string, preferred?: TypeChecker): P
         hint: TYPE_CHECKERS[name].hint,
       })),
       initialValue: 'vue-tsc',
-    })
+    }), { kind: 'question', message: 'Which type checker would you like to use?' })
 
     if (isCancel(answer)) {
       cancel('Skipping installation.')
@@ -509,10 +526,10 @@ async function installMissingPackages(options: {
   const plural = packages.length > 1
   const devDependency = plural ? 'devDependencies' : 'a devDependency'
 
-  const shouldInstall = await confirm({
+  const shouldInstall = await askQuestion(() => confirm({
     message: `Install ${list} as ${devDependency}?`,
     initialValue: true,
-  })
+  }), { kind: 'permission', message: `Install ${packages.join(' and ')}?` })
 
   if (isCancel(shouldInstall) || !shouldInstall) {
     cancel(`Skipping installation. Run ${styleText('bold', installCommand)} to install manually.`)

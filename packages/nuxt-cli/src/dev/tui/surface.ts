@@ -1,6 +1,8 @@
 import { Buffer } from 'node:buffer'
 import process from 'node:process'
 
+import { registerTerminalWriter } from '../../utils/stdout'
+
 type WriteFn = typeof process.stdout.write
 
 interface PatchableStream extends NodeJS.WriteStream {
@@ -357,7 +359,11 @@ export class PanelSurface {
       return result
     }
     stream[target] = guarded
+    const unregisterWriter = stream === process.stdout
+      ? registerTerminalWriter(stream, original)
+      : undefined
     this.#restore.push(() => {
+      unregisterWriter?.()
       if (stream[target] === guarded) {
         stream[target] = original
       }

@@ -1,3 +1,6 @@
+import { Buffer } from 'node:buffer'
+import process from 'node:process'
+
 import { runCommand } from 'citty'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -305,5 +308,82 @@ describe('build', () => {
     expect(mocks.acquireOutputLock).toHaveBeenCalledWith(cwd, outputDir, { command: 'build', cwd })
     expect(mocks.buildNuxt).toHaveBeenCalled()
     expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining('preset'))
+  })
+
+  it.each([
+    [false, false],
+    [true, false],
+    [false, true],
+  ])('emits terminal program status across build lifecycle (prerender=%s, failure=%s)', async (prerender, failure) => {
+    vi.resetModules()
+    vi.doMock('std-env', async importOriginal => ({
+      ...await importOriginal<typeof import('std-env')>(),
+      isCI: false,
+      isTest: false,
+    }))
+    const tty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY')
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    vi.stubEnv('TERM', 'xterm-256color')
+    vi.stubEnv('__NUXT__FORK', '')
+
+    const { registerTerminalWriter } = await import('../../../src/utils/stdout')
+    const { resetProgramStatus } = await import('../../../src/utils/program-status')
+    const chunks: string[] = []
+    const unregister = registerTerminalWriter(process.stdout, ((chunk: string) => {
+      chunks.push(String(chunk))
+      return true
+    }) as typeof process.stdout.write)
+    resetProgramStatus()
+
+    try {
+      const { default: command } = await import('../../../src/commands/build')
+      const error = new Error('Bundler exploded\ninternal details')
+      mocks.buildNuxt.mockImplementationOnce(async () => {
+        expect(chunks.some(chunk => chunk.includes('state=working:app=nuxt'))).toBe(true)
+        if (failure) {
+          throw error
+        }
+      })
+
+      const invocation = runCommand(command, {
+        rawArgs: [
+          cwd,
+          '--logLevel=silent',
+          ...(prerender
+            ? ['--prerender']
+            : []),
+        ],
+      })
+      if (failure) {
+        await expect(invocation).rejects.toBe(error)
+      }
+      else {
+        await invocation
+      }
+
+      const last = chunks.at(-1)!
+      expect(last).toContain(`state=${failure ? 'error' : 'done'}:app=nuxt`)
+      const encoded = /:msg=([A-Za-z0-9+/=]+)/.exec(last)![1]!
+      const message = Buffer.from(encoded, 'base64').toString('utf8')
+      if (failure) {
+        expect(message).toBe('Bundler exploded')
+      }
+      else {
+        expect(message).toMatch(new RegExp(`^${prerender ? 'Generate' : 'Build'} complete in `))
+      }
+    }
+    finally {
+      unregister()
+      resetProgramStatus()
+      vi.unstubAllEnvs()
+      if (tty) {
+        Object.defineProperty(process.stdout, 'isTTY', tty)
+      }
+      else {
+        Reflect.deleteProperty(process.stdout, 'isTTY')
+      }
+      vi.doUnmock('std-env')
+      vi.resetModules()
+    }
   })
 })

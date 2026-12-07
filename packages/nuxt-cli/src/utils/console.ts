@@ -1,4 +1,5 @@
 import type { ConsolaInstance, ConsolaOptions, ConsolaReporter, FormatOptions, LogObject } from 'consola'
+import type { BlockedKind } from './program-status'
 
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
@@ -10,6 +11,7 @@ import { isCI } from 'std-env'
 
 import { isRemotePeerError } from './errors'
 import { debug, isEmittingCliLog, logger } from './logger'
+import { pushBlockedStatus } from './program-status'
 import { tryResolveNuxt } from './resolve-nuxt'
 import { holdScreen, isScreenHeld, takeUnseenOutput } from './screen'
 import { withUserAttention } from './startup-clock'
@@ -245,13 +247,21 @@ export async function withDirectStdout<T>(fn: () => T | Promise<T>): Promise<T> 
  * on screen, the keys typed belong to it, and raw mode is handed back before the
  * terminal returns to its owner.
  */
-export function askQuestion<T>(question: () => Promise<T>): Promise<T> {
+export function askQuestion<T>(
+  question: () => Promise<T>,
+  status: { kind?: BlockedKind, message?: string } = {},
+): Promise<T> {
   return withUserAttention(() => withDirectStdout(async () => {
     const release = holdScreen()
+    const releaseStatus = pushBlockedStatus({
+      kind: status.kind ?? 'question',
+      message: status.message,
+    })
     try {
       return await question()
     }
     finally {
+      releaseStatus()
       release()
       restoreRawMode()
     }
@@ -303,6 +313,11 @@ export function interceptPrompts(instance: { options: { prompt?: PromptFn } }): 
         writeDirect(`\n${leadIn}\n`)
       }
       return prompt(message, opts)
+    }, {
+      kind: opts.type === 'confirm'
+        ? 'permission'
+        : 'question',
+      message,
     }))
     promptQueue = answer.catch(() => {})
     return answer

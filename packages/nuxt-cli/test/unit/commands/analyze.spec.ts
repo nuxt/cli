@@ -1,7 +1,9 @@
 import type { Nuxt } from '@nuxt/schema'
 
+import { Buffer } from 'node:buffer'
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import process from 'node:process'
 
 import { runCommand } from 'citty'
 import { resolveModulePath } from 'exsolve'
@@ -590,5 +592,53 @@ describe('nuxt analyze command', () => {
         },
       }, 'rebinding-attacker.com', { allowedHosts: true })).resolves.toBe(200)
     })
+  })
+
+  it('reports error program status if loading Nuxt fails before the build starts', async () => {
+    vi.resetModules()
+    vi.doMock('std-env', async importOriginal => ({
+      ...await importOriginal<typeof import('std-env')>(),
+      isCI: false,
+      isTest: false,
+    }))
+    const tty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY')
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+    vi.stubEnv('TERM', 'xterm-256color')
+    vi.stubEnv('__NUXT__FORK', '')
+
+    const { registerTerminalWriter } = await import('../../../src/utils/stdout')
+    const { resetProgramStatus } = await import('../../../src/utils/program-status')
+    const chunks: string[] = []
+    const unregister = registerTerminalWriter(process.stdout, ((chunk: string) => {
+      chunks.push(String(chunk))
+      return true
+    }) as typeof process.stdout.write)
+    resetProgramStatus()
+
+    try {
+      loadNuxt.mockRejectedValueOnce(new Error('Nuxt is not installed'))
+      const { default: command } = await import('../../../src/commands/analyze')
+      await expect(runCommand(command, {
+        rawArgs: [cwd, '--no-serve'],
+      })).rejects.toThrow('Nuxt is not installed')
+      expect(chunks.some(chunk => chunk.includes('state=working:app=nuxt'))).toBe(true)
+      const last = chunks.at(-1)!
+      expect(last).toContain('state=error:app=nuxt')
+      const encoded = /:msg=([A-Za-z0-9+/=]+)/.exec(last)![1]!
+      expect(Buffer.from(encoded, 'base64').toString('utf8')).toBe('Nuxt is not installed')
+    }
+    finally {
+      unregister()
+      resetProgramStatus()
+      vi.unstubAllEnvs()
+      if (tty) {
+        Object.defineProperty(process.stdout, 'isTTY', tty)
+      }
+      else {
+        Reflect.deleteProperty(process.stdout, 'isTTY')
+      }
+      vi.doUnmock('std-env')
+      vi.resetModules()
+    }
   })
 })
