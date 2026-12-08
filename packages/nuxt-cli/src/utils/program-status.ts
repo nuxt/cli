@@ -56,6 +56,7 @@ interface ProgramStatusStore {
   lastSequence?: string
   baseStatus?: ProgramStatus
   blocked: BlockedEntry[]
+  ended?: boolean
 }
 
 const STORE_KEY = Symbol.for('nuxt:program-status')
@@ -176,7 +177,7 @@ function emit(status: ProgramStatus, options: ProgramStatusWriteOptions = {}): v
   }
   const store = getStore()
   const sequence = formatProgramStatus(status)
-  if (sequence === store.lastSequence) {
+  if (store.ended || sequence === store.lastSequence) {
     return
   }
   store.lastSequence = status.state === 'clear'
@@ -218,6 +219,12 @@ export function clearProgramStatus(options: ProgramStatusWriteOptions = {}): voi
     return
   }
   emit({ state: 'clear' }, options)
+}
+
+/** Clear the terminal's program status record and ignore any later reports. */
+export function endProgramStatus(options: ProgramStatusWriteOptions = {}): void {
+  clearProgramStatus(options)
+  getStore().ended = true
 }
 
 /**

@@ -7,6 +7,7 @@ import { panelStateToProgramStatus } from '../../../src/dev/tui/session'
 import { PanelSurface } from '../../../src/dev/tui/surface'
 import {
   clearProgramStatus,
+  endProgramStatus,
   firstErrorLine,
   formatProgramStatus,
   isProgramStatusSupported,
@@ -177,6 +178,20 @@ describe('program status lifecycle', () => {
     const { written, options } = createSink()
     clearProgramStatus(options)
     expect(written).toEqual([])
+  })
+
+  it('ignores reports once status has ended', () => {
+    const { written, options } = createSink()
+    reportProgramStatus({ state: 'working', message: 'Rendering GET /' }, options)
+
+    endProgramStatus(options)
+    reportProgramStatus({ state: 'idle', message: 'http://localhost:3000/' }, options)
+    pushBlockedStatus({ kind: 'question', message: 'Choose option' }, options)()
+
+    expect(written).toEqual([
+      formatProgramStatus({ state: 'working', message: 'Rendering GET /' }),
+      formatProgramStatus({ state: 'clear' }),
+    ])
   })
 
   it('layers blocked prompts over base status and restores on release', () => {
