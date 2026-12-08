@@ -236,6 +236,31 @@ describe('initialize', () => {
     expect(cleared).toEqual(['r1'])
   })
 
+  it('should not replay a report cleared before anything subscribed', async () => {
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    const { onReport } = await initialize(context())
+    const first = {
+      id: 'r1',
+      name: 'TypeError',
+      message: 'boom',
+      ansi: 'TypeError: boom',
+    }
+    const second = {
+      id: 'r2',
+      name: 'TypeError',
+      message: 'bang',
+      ansi: 'TypeError: bang',
+    }
+    devServers[0].emit('report', first)
+    devServers[0].emit('report', second)
+    devServers[0].emit('report:clear', 'r1')
+
+    const reports: unknown[] = []
+    onReport(report => reports.push(report))
+
+    expect(reports).toEqual([second])
+  })
+
   it('should replay the latest stack and forward later ones', async () => {
     const { onStack } = await initialize(context(), { captureUIEvents: true })
     devServers[0].emit('stack', { builder: 'vite', server: 'nitro' })

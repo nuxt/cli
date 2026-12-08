@@ -66,6 +66,10 @@ function createFeed<T>(limit: number) {
         callback(value)
       }
     },
+    /** Forget values that are still waiting for a subscriber. */
+    discard(match: (value: T) => boolean): void {
+      pending.splice(0, pending.length, ...pending.filter(value => !match(value)))
+    },
     subscribe(callback: (value: T) => void): void {
       callbacks.add(callback)
       for (const value of pending.splice(0)) {
@@ -363,6 +367,7 @@ export async function initialize(devContext: NuxtDevContext, ctx: InitializeOpti
       ipc.send({ type: 'nuxt:internal:dev:report:clear', id })
     }
     else {
+      reports.discard(report => id === undefined || report.id === id)
       reportsCleared.emit(id)
     }
   })
