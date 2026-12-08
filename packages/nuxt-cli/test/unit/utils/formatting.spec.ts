@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatBytes, formatDuration, stripControlChars, truncate, visibleWidth, wrapText } from '../../../src/utils/formatting'
+import { formatBytes, formatDuration, httpOrigin, stripControlChars, truncate, visibleWidth, wrapText } from '../../../src/utils/formatting'
+
+describe('httpOrigin', () => {
+  it('should bracket IPv6 addresses only', () => {
+    expect(httpOrigin('::1', 3000)).toBe('http://[::1]:3000')
+    expect(httpOrigin('[::1]', 3000)).toBe('http://[::1]:3000')
+    expect(httpOrigin('localhost', '3000')).toBe('http://localhost:3000')
+  })
+})
 
 describe('stripControlChars', () => {
   it('should leave no escape sequence behind, nested or not', () => {

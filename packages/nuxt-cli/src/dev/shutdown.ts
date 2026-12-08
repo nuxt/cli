@@ -2,6 +2,7 @@ import process from 'node:process'
 
 import { summariseActiveResources } from '../utils/hang'
 import { logger } from '../utils/logger'
+import { endProgramStatus } from '../utils/program-status'
 
 /**
  * How long a dev server process is given to run its `close` hooks. Nitro plugins
@@ -57,6 +58,7 @@ export function handleShutdownSignals(close: () => Promise<void>): void {
   let closing = false
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGQUIT'] as const) {
     process.on(signal, () => {
+      endProgramStatus()
       if (closing) {
         process.exit(130)
       }

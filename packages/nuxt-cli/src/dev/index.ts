@@ -66,6 +66,10 @@ function createFeed<T>(limit: number) {
         callback(value)
       }
     },
+    /** Forget values that are still waiting for a subscriber. */
+    discard(match: (value: T) => boolean): void {
+      pending.splice(0, pending.length, ...pending.filter(value => !match(value)))
+    },
     subscribe(callback: (value: T) => void): void {
       callbacks.add(callback)
       for (const value of pending.splice(0)) {
@@ -350,7 +354,7 @@ export async function initialize(devContext: NuxtDevContext, ctx: InitializeOpti
     if (ipc.enabled) {
       ipc.send({ type: 'nuxt:internal:dev:report', report })
     }
-    else if (captureUIEvents) {
+    else {
       reports.emit(report)
     }
     // Verbatim: the rendering carries its own marker and colours.
@@ -362,7 +366,8 @@ export async function initialize(devContext: NuxtDevContext, ctx: InitializeOpti
     if (ipc.enabled) {
       ipc.send({ type: 'nuxt:internal:dev:report:clear', id })
     }
-    else if (captureUIEvents) {
+    else {
+      reports.discard(report => id === undefined || report.id === id)
       reportsCleared.emit(id)
     }
   })
@@ -426,24 +431,6 @@ export async function initialize(devContext: NuxtDevContext, ctx: InitializeOpti
       routes.emit(payload)
     })
 
-    // The panel is painted by the parent, and a render in flight is all this
-    // fork has to report between being ready and having answered.
-    if (ipc.enabled) {
-      let reported: string | undefined
-      devServer.progress.onUpdate(({ status, pending, serving }) => {
-        const rendering = status === 'ready'
-          ? pending
-          : undefined
-        if (rendering?.label === reported) {
-          return
-        }
-        reported = rendering?.label
-        // Whether this is the render everything is waiting for is the fork's to
-        // know: the parent only sees that a request is in flight.
-        ipc.send({ type: 'nuxt:internal:dev:rendering', pending: rendering, awaiting: !serving })
-      })
-    }
-
     // A dev server serves a request per module on a cold page load, so requests
     // are batched rather than sent one IPC message at a time.
     let batch: DevRequestEvent[] = []
@@ -467,6 +454,23 @@ export async function initialize(devContext: NuxtDevContext, ctx: InitializeOpti
         requests.emit(flushed)
       }, REQUEST_FLUSH_MS)
       flushTimer.unref?.()
+    })
+  }
+  // The parent reports progress, and a render in flight is all this fork has
+  // to report between being ready and having answered.
+  if (ipc.enabled) {
+    let reported: string | undefined
+    devServer.progress.onUpdate(({ status, pending, serving }) => {
+      const rendering = status === 'ready'
+        ? pending
+        : undefined
+      if (rendering?.label === reported) {
+        return
+      }
+      reported = rendering?.label
+      // Whether this is the render everything is waiting for is the fork's to
+      // know: the parent only sees that a request is in flight.
+      ipc.send({ type: 'nuxt:internal:dev:rendering', pending: rendering, awaiting: !serving })
     })
   }
   if (ctx.onProgress) {

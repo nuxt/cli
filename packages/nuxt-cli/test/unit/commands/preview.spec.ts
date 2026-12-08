@@ -13,15 +13,20 @@ import { previewLockDir, readLock } from '../../../src/utils/lockfile'
 import { logger } from '../../../src/utils/logger'
 import { render, screen } from '../../utils/terminal'
 
-const { checkPort, getPort, loadKit, loadNuxt, x } = vi.hoisted(() => ({
+const { checkPort, getPort, loadKit, loadNuxt, reportProgramStatus, x } = vi.hoisted(() => ({
   checkPort: vi.fn<(port: number, host?: string) => Promise<number | false>>(),
   getPort: vi.fn<(options: { port?: number }) => Promise<number>>(),
   loadKit: vi.fn(),
   loadNuxt: vi.fn(),
+  reportProgramStatus: vi.fn(),
   x: vi.fn(),
 }))
 
 vi.mock('../../../src/utils/kit', () => ({ loadKit }))
+vi.mock('../../../src/utils/program-status', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/utils/program-status')>(),
+  reportProgramStatus,
+}))
 vi.mock('tinyexec', () => ({ x }))
 vi.mock('get-port-please', () => ({ checkPort, getPort }))
 
@@ -347,6 +352,21 @@ describe('preview', () => {
 
     expect(getPort).toHaveBeenCalledWith({ random: true, host: undefined })
     expectServerPort('4321')
+    expect(reportProgramStatus).toHaveBeenCalledWith({ state: 'idle', message: 'http://localhost:4321/' })
+  })
+
+  it('reports the preview command as its status when the port is left to the server', async () => {
+    await writeNitroJSON(join(cwd, '.output'))
+
+    await runCommand(preview, {
+      rawArgs: [cwd, '--port=0', '--strictPort'],
+    })
+
+    expectServerPort('0')
+    expect(reportProgramStatus).toHaveBeenCalledWith({
+      state: 'idle',
+      message: expect.stringMatching(/^Running node /),
+    })
   })
 
   it('rejects an invalid port before starting a server', async () => {

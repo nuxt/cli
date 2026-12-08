@@ -5,11 +5,12 @@ import process from 'node:process'
 import { join } from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { answers, progress, detectPackageManager, getNuxtVersion, resolveRegistryVersion, runDedupe, runInstall } = vi.hoisted(() => ({
+const { answers, progress, detectPackageManager, getNuxtVersion, reportProgramStatus, resolveRegistryVersion, runDedupe, runInstall } = vi.hoisted(() => ({
   answers: { select: [] as unknown[] },
   progress: [] as string[],
   detectPackageManager: vi.fn(),
   getNuxtVersion: vi.fn(),
+  reportProgramStatus: vi.fn(),
   resolveRegistryVersion: vi.fn(),
   runDedupe: vi.fn(),
   runInstall: vi.fn(),
@@ -38,6 +39,11 @@ vi.mock('../../../src/utils/package-managers', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/utils/package-managers')>(),
   detectPackageManager,
   getPackageManagerVersion: () => '10.0.0',
+}))
+
+vi.mock('../../../src/utils/program-status', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/utils/program-status')>(),
+  reportProgramStatus,
 }))
 
 vi.mock('../../../src/utils/install', async importOriginal => ({
@@ -235,6 +241,14 @@ describe('upgrade install', () => {
 
     expect(runDedupe).toHaveBeenCalledWith(expect.objectContaining({ recreateLockfile: true }))
     expect(output).toContain('--no-force')
+  })
+
+  it('should report an error status when recreating the lockfile throws', async () => {
+    runDedupe.mockRejectedValueOnce(new Error('EBUSY: resource busy or locked'))
+
+    await expect(runUpgrade(['--force'])).rejects.toThrow('EBUSY')
+
+    expect(reportProgramStatus).toHaveBeenLastCalledWith({ state: 'error', message: 'EBUSY: resource busy or locked' })
   })
 
   it('should report an upgrade that changed the version', async () => {

@@ -159,7 +159,10 @@ async function resolveProjectDirectory(cwd: string, interactive: boolean): Promi
 
     if (interactive) {
       logger.warn(`${styleText('cyan', cwd)} is not a Nuxt project, but ${styleText('cyan', location.ancestor)} is.`)
-      const answer = await askQuestion(() => confirm({ message: `Run there instead?`, initialValue: true }))
+      const answer = await askQuestion(
+        () => confirm({ message: `Run there instead?`, initialValue: true }),
+        { kind: 'question', message: 'Run in parent Nuxt project?' },
+      )
 
       if (!isCancel(answer) && answer) {
         return location.ancestor
@@ -253,7 +256,10 @@ async function offerInstall(cwd: string, interactive: boolean): Promise<void> {
   }
 
   logger.warn(reason)
-  const answer = await askQuestion(() => confirm({ message: `Run ${styleText('cyan', command)} now?`, initialValue: true }))
+  const answer = await askQuestion(
+    () => confirm({ message: `Run ${styleText('cyan', command)} now?`, initialValue: true }),
+    { kind: 'permission', message: `Run ${command}?` },
+  )
 
   if (isCancel(answer) || !answer) {
     throw new ActionableError(`${styleText('red', 'Cannot start the dev server without dependencies.')}\nRun ${styleText('cyan', command)} and try again.`)

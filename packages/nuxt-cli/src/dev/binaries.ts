@@ -91,7 +91,10 @@ async function confirmToolInstall(options: ConsentOptions): Promise<boolean> {
   }
 
   logger.message(options.notice.join('\n'))
-  const agreed = await askQuestion(() => confirm({ message: options.message }))
+  const agreed = await askQuestion(
+    () => confirm({ message: options.message }),
+    { kind: 'permission', message: options.message },
+  )
   if (isCancel(agreed) || agreed !== true) {
     return false
   }

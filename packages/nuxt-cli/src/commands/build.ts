@@ -20,6 +20,7 @@ import { intro, logger, outro } from '../utils/logger'
 import { resolveRootDir } from '../utils/paths'
 import { createPhaseReporter, formatPhaseBreakdown, formatPhaseTable } from '../utils/phase-reporter'
 import { startCpuProfile, stopCpuProfile } from '../utils/profile'
+import { firstErrorLine, reportProgramStatus } from '../utils/program-status'
 import { resolveServerBuild } from '../utils/server-build'
 import { MUTED } from '../utils/terminal-theme'
 import { dotEnvArgs, envNameArgs, extendsArgs, logLevelArgs, profileArgs, rootDirArgs, targetArgs } from './_shared'
@@ -65,6 +66,24 @@ export default defineCommand({
     const progress = new BuildProgress()
     let stopReporting = () => {}
     let stopClackReporting = () => {}
+    const unsubscribeStatus = progress.onUpdate((snapshot) => {
+      if (snapshot.meter && snapshot.meter.total > 0) {
+        reportProgramStatus({
+          state: 'working',
+          progress: Math.min(99, Math.round(snapshot.meter.done / snapshot.meter.total * 100)),
+          message: `${snapshot.message} (${snapshot.meter.done}/${snapshot.meter.total})`,
+        })
+        return
+      }
+      const bundling = snapshot.phase === 'build' || snapshot.phase.startsWith('bundle:')
+      reportProgramStatus({
+        state: 'working',
+        progress: bundling
+          ? undefined
+          : Math.round(snapshot.index / (snapshot.total + 1) * 100),
+        message: snapshot.message,
+      })
+    })
     try {
       intro(styleText('cyan', 'Building Nuxt for production...'))
       stopClackReporting = reportThroughClack()
@@ -191,8 +210,20 @@ export default defineCommand({
       else {
         outro(complete)
       }
+      reportProgramStatus({
+        state: 'done',
+        message: `${ctx.args.prerender ? 'Generate' : 'Build'} complete in ${formatDuration(elapsed)}`,
+      })
+    }
+    catch (error) {
+      reportProgramStatus({
+        state: 'error',
+        message: firstErrorLine(error, 'Build failed'),
+      })
+      throw error
     }
     finally {
+      unsubscribeStatus()
       stopReporting()
       stopClackReporting()
       for (const release of releaseLocks.reverse()) {

@@ -7,7 +7,7 @@ import { cancel, isCancel, select } from '@clack/prompts'
 import { defineCommand } from 'citty'
 
 import { openBrowser } from '../dev/listen'
-import { withDirectStdout } from '../utils/console'
+import { askQuestion } from '../utils/console'
 import { logger } from '../utils/logger'
 import { resolveRootDir } from '../utils/paths'
 import { withSpinner } from '../utils/spinner'
@@ -68,7 +68,7 @@ export default defineCommand({
     }
 
     if (results.length > 1 && ctx.args.open && isInteractive()) {
-      const choice = await withDirectStdout(() => select<string>({
+      const choice = await askQuestion(() => select<string>({
         message: `Which page would you like to open?`,
         initialValue: results[0]!.path,
         options: results.map(({ title, description, path }) => ({
@@ -76,7 +76,7 @@ export default defineCommand({
           label: title,
           hint: description || path,
         })),
-      }))
+      }), { kind: 'question', message: 'Which documentation page to open?' })
       if (isCancel(choice)) {
         cancel(`Nuxt documentation: ${DOCS_BASE_URL}${index.base}${results[0]!.path}`)
         return

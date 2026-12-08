@@ -12,12 +12,14 @@ import { defineCommand } from 'citty'
 import { dirname, relative, resolve } from 'pathe'
 import { findWorkspaceDir, readPackageJSON } from 'pkg-types'
 
+import { askQuestion } from '../utils/console'
 import { createInstallLog, runDedupe, runInstall, takeUnreportedIgnoredBuilds } from '../utils/install'
 import { loadKit } from '../utils/kit'
 import { intro, logger, outro } from '../utils/logger'
 import { cleanupNuxtDirs, nuxtVersionToGitIdentifier } from '../utils/nuxt'
 import { detectPackageManager, getLockFiles, getPackageManagerVersion } from '../utils/package-managers'
 import { relativeToProcess, resolveRootDir } from '../utils/paths'
+import { clearProgramStatus, firstErrorLine, reportProgramStatus } from '../utils/program-status'
 import { createSpinner } from '../utils/spinner'
 import { getNuxtVersion, resolveRegistryVersion } from '../utils/versions'
 import { logLevelArgs, rootDirArgs } from './_shared'
@@ -123,16 +125,17 @@ function getNightlyDependency(dep: string, nuxtVersion: NuxtVersionTag) {
 }
 
 async function getNightlyVersion(packageNames: string[]): Promise<{ npmPackages: string[], nuxtVersion: NuxtVersionTag }> {
-  const nuxtVersion = await select({
+  const nuxtVersion = await askQuestion(() => select({
     message: 'Which nightly Nuxt release channel do you want to install?',
     options: [
       { value: '4.x' as const, label: '4.x' },
       { value: '5.x' as const, label: '5.x' },
     ],
     initialValue: '4.x' as const,
-  })
+  }), { kind: 'question', message: 'Which nightly Nuxt release channel to install?' })
 
   if (isCancel(nuxtVersion)) {
+    clearProgramStatus()
     cancel('Operation cancelled.')
     process.exit(1)
   }
@@ -305,7 +308,7 @@ export default defineCommand({
       : ctx.args.dedupe ? 'dedupe' : undefined
 
     if (!method) {
-      const result = await select({
+      const result = await askQuestion(() => select({
         message: `Would you like to dedupe your lockfile, or recreate ${forceRemovals}? This can fix problems with hoisted dependency versions and ensure you have the most up-to-date dependencies.`,
         options: [
           {
@@ -323,9 +326,10 @@ export default defineCommand({
           },
         ],
         initialValue: 'dedupe' as const,
-      })
+      }), { kind: 'question', message: 'Dedupe lockfile or recreate node_modules?' })
 
       if (isCancel(result)) {
+        clearProgramStatus()
         cancel('Operation cancelled.')
         process.exit(1)
       }
@@ -342,6 +346,7 @@ export default defineCommand({
     let catalogResult: UpdateCatalogEntriesResult | 'skipped' = 'skipped'
 
     if (catalogUpdates.length > 0) {
+      reportProgramStatus({ state: 'working', message: 'Updating catalog entries' })
       const catalogSpinner = createSpinner()
       catalogSpinner.start('Updating catalog entries')
 
@@ -386,10 +391,12 @@ export default defineCommand({
       if (nuxtUpgradeFailed) {
         logger.error(`Unable to upgrade ${styleText('cyan', 'nuxt')} in ${styleText('cyan', 'pnpm-workspace.yaml')}.`)
         outro('Upgrade cancelled.')
+        reportProgramStatus({ state: 'error', message: 'Unable to upgrade nuxt in pnpm-workspace.yaml' })
         process.exit(1)
       }
     }
 
+    reportProgramStatus({ state: 'working', message: `Installing ${versionType} Nuxt ${nuxtVersion} release` })
     const installFailed = await withInstallSpinner(
       `Installing ${versionType} Nuxt ${nuxtVersion} release`,
       'Nuxt packages installed',
@@ -407,11 +414,18 @@ export default defineCommand({
       if (catalogResult === 'updated') {
         logger.info(`Your ${styleText('cyan', 'pnpm-workspace.yaml')} catalog entries were already updated, so review them before retrying.`)
       }
+      reportProgramStatus({ state: 'error', message: 'Failed to install Nuxt packages' })
       process.exit(1)
     }
 
     if (method === 'force' || method === 'dedupe') {
       const recreateLockfile = method === 'force'
+      reportProgramStatus({
+        state: 'working',
+        message: recreateLockfile
+          ? `Recreating ${toRemove.join(' and ')}`
+          : 'Deduping dependencies',
+      })
       const failed = await withInstallSpinner(
         recreateLockfile
           ? `Recreating ${forceRemovals}`
@@ -428,10 +442,15 @@ export default defineCommand({
       )
 
       if (failed) {
+        reportProgramStatus({
+          state: 'error',
+          message: recreateLockfile ? 'Failed to recreate lockfile' : 'Failed to dedupe dependencies',
+        })
         process.exit(1)
       }
     }
 
+    reportProgramStatus({ state: 'working', message: 'Cleaning up build directories' })
     const cleanupSpinner = createSpinner()
     cleanupSpinner.start('Cleaning up build directories')
     let buildDir: string = '.nuxt'
@@ -461,16 +480,19 @@ export default defineCommand({
     const upgradedVersion = (await getNuxtVersion(cwd)) || '[unknown]'
 
     if (upgradedVersion === '[unknown]') {
+      reportProgramStatus({ state: 'done', message: 'Upgrade complete' })
       return
     }
 
     if (upgradedVersion === currentVersion) {
       outro(`You were already using the latest version of Nuxt (${styleText('green', currentVersion)})`)
+      reportProgramStatus({ state: 'done', message: `Already on Nuxt ${currentVersion}` })
     }
     else {
       logger.success(
         `Successfully upgraded Nuxt from ${styleText('cyan', currentVersion)} to ${styleText('green', upgradedVersion)}`,
       )
+      reportProgramStatus({ state: 'done', message: `Upgraded Nuxt to ${upgradedVersion}` })
       if (currentVersion === '[unknown]') {
         return
       }
@@ -515,6 +537,12 @@ async function withInstallSpinner(
     onOutput: installLog.onOutput,
     onStatus: message => spin.message(message),
     signal: controller.signal,
+  }).catch((error: unknown) => {
+    reportProgramStatus({
+      state: 'error',
+      message: firstErrorLine(error, `${title} failed`),
+    })
+    throw error
   })
 
   if (result.success) {

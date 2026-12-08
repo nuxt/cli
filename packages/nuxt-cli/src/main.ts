@@ -157,7 +157,10 @@ async function warnUnknownFlags(command: string, rawArgs: string[]): Promise<voi
       ? `--no-${suggestion.slice(2)}`
       : suggestion
     logger.warn(`Unknown option ${styleText('cyan', flag)}.`)
-    const answer = await askQuestion(() => confirm({ message: `Use ${styleText('cyan', replacement)} instead?`, initialValue: true }))
+    const answer = await askQuestion(
+      () => confirm({ message: `Use ${styleText('cyan', replacement)} instead?`, initialValue: true }),
+      { kind: 'question', message: `Use ${replacement} instead?` },
+    )
     // Ctrl-C at the prompt must abort, not fall through to running the command
     // with the flag the user was told is unknown.
     if (isCancel(answer)) {
@@ -196,7 +199,10 @@ async function reportUnknownCommand(command: string, rawArgs: string[]): Promise
     logger.warn(`Unknown command ${styleText('cyan', command)}.`)
     const { confirm, isCancel } = await import('@clack/prompts')
     const { askQuestion } = await import('./utils/console')
-    const answer = await askQuestion(() => confirm({ message: `Run ${styleText('cyan', `nuxt ${suggestion}`)} instead?`, initialValue: true }))
+    const answer = await askQuestion(
+      () => confirm({ message: `Run ${styleText('cyan', `nuxt ${suggestion}`)} instead?`, initialValue: true }),
+      { kind: 'question', message: `Run nuxt ${suggestion} instead?` },
+    )
 
     if (isCancel(answer)) {
       process.exit(130)

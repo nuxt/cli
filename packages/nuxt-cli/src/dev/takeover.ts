@@ -161,7 +161,10 @@ async function resolveTakeover(lockDir: string, options: TakeoverOptions): Promi
       const defaultChoice = !existing.interactive
         ? 'takeover'
         : openURL ? 'open' : 'abort'
-      const choice = await askQuestion(() => prompt(existing, defaultChoice, openURL))
+      const choice = await askQuestion(
+        () => prompt(existing, defaultChoice, openURL),
+        { kind: 'question', message: `Another Nuxt ${options.command ?? 'dev'} server is running` },
+      )
       if (choice === 'abort') {
         return { action: 'refused', existing, reason: 'declined' }
       }

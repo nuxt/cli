@@ -5,6 +5,8 @@ import type { ActiveFork } from '../dev/pool'
 import type { DevRestartReason } from '../dev/reason'
 import type { DevUIController } from '../dev/tui/controller'
 import type { NuxtDevContext } from '../dev/utils'
+import type { ProgramStatus } from '../utils/program-status'
+import type { ProgressSnapshot } from '../utils/progress-snapshot'
 
 import process from 'node:process'
 
@@ -26,6 +28,8 @@ import { replaceCwdArg } from '../utils/args'
 import { resolveLockDir } from '../utils/dev-server'
 import { debug, logger } from '../utils/logger'
 import { resolveRootDir } from '../utils/paths'
+import { firstErrorLine, reportProgramStatus } from '../utils/program-status'
+import { READY_MESSAGE } from '../utils/progress-snapshot'
 import { startupElapsedMs } from '../utils/startup-clock'
 import { dotEnvArgs, envNameArgs, extendsArgs, logLevelArgs, profileArgs, rootDirArgs } from './_shared'
 
@@ -190,8 +194,10 @@ const command = defineCommand({
       openURL: listenOverrides.openURL,
     }))
     if (takeover.action === 'refused') {
+      const refusal = formatTakeoverRefusal(takeover.existing, takeover.reason)
       await teardownDevUI()
-      logger.error(formatTakeoverRefusal(takeover.existing, takeover.reason))
+      reportProgramStatus({ state: 'error', message: refusal })
+      logger.error(refusal)
       process.exit(1)
     }
     if (takeover.action === 'opened') {
@@ -236,6 +242,9 @@ const command = defineCommand({
     }
     const session = await beginDevUI(uiOptions)
     const ui = !!session
+    const plainStatus = ui
+      ? undefined
+      : createPlainDevStatus()
     if (ui) {
       // The panel carries the URL block and the banner itself.
       listenOverrides.showURL = false
@@ -264,12 +273,20 @@ const command = defineCommand({
       listenOverrides,
       showBanner: !ui,
       captureUIEvents: ui,
-      onProgress: session && (snapshot => session.reportProgress(snapshot)),
-      onListening: session && (info => session.reportListening(info)),
+      onProgress: session
+        ? snapshot => session.reportProgress(snapshot)
+        : snapshot => plainStatus?.reportProgress(snapshot),
+      onListening: session
+        ? info => session.reportListening(info)
+        : info => plainStatus?.reportListening(info),
     }).catch((error: unknown) => {
       // The panel is mid-startup and holding the terminal, so it has to give it
       // back before the error is printed under it.
       session?.teardown()
+      reportProgramStatus({
+        state: 'error',
+        message: firstErrorLine(error, 'Failed to start dev server'),
+      })
       throw error
     })
 
@@ -298,7 +315,10 @@ const command = defineCommand({
         onReady,
         restart: () => reload({ type: 'shortcut' }),
       })
-      attachDevUI(startingUI ?? await setupDevUI(shortcutContext, { ...uiOptions, enabled: ui }))
+      const baseUI = startingUI ?? await setupDevUI(shortcutContext, { ...uiOptions, enabled: ui })
+      attachDevUI(plainStatus
+        ? plainStatus.wrap(baseUI)
+        : baseUI)
       return {
         listener,
         close,
@@ -332,7 +352,10 @@ const command = defineCommand({
       onReady,
       restart: () => restart({ type: 'shortcut' }),
     })
-    const devUI = attachDevUI(startingUI ?? await setupDevUI(shortcutContext, { ...uiOptions, enabled: ui }))
+    const baseUI = startingUI ?? await setupDevUI(shortcutContext, { ...uiOptions, enabled: ui })
+    const devUI = attachDevUI(plainStatus
+      ? plainStatus.wrap(baseUI)
+      : baseUI)
     // Whatever is serving the app right now: this process, then each fork in turn.
     let closeCurrent = close
     let currentPid = process.pid
@@ -456,6 +479,8 @@ const command = defineCommand({
         if (!handover) {
           // The outgoing server is already closed, so there is nothing left to
           // serve the app and no watcher left to trigger another attempt.
+          session?.teardown()
+          reportProgramStatus({ state: 'error', message: `Could not restart the dev server: ${detail}` })
           logger.error(`Could not restart the dev server: ${detail}`)
           process.exit(1)
         }
@@ -509,7 +534,118 @@ async function beforeServing<T>(work: () => Promise<T>): Promise<T> {
   }
   catch (error) {
     await teardownDevUI()
+    reportProgramStatus({
+      state: 'error',
+      message: firstErrorLine(error, 'Failed to start dev server'),
+    })
     throw error
+  }
+}
+
+/** Report the dev server's state to the terminal while the panel is not running. */
+export function createPlainDevStatus() {
+  let localURL: string | undefined
+  /** The state of the server's last load, with `idle` standing for the local URL. */
+  let load: ProgramStatus | undefined
+  let restarting: string | undefined
+  let reported: { id?: string, message: string } | undefined
+  let rendering: string | undefined
+
+  function resolveStatus(): ProgramStatus | undefined {
+    if (restarting !== undefined) {
+      return { state: 'working', message: restarting }
+    }
+    if (reported) {
+      return { state: 'error', message: reported.message }
+    }
+    if (load?.state !== 'idle') {
+      return load
+    }
+    if (rendering) {
+      return { state: 'working', message: `Rendering ${rendering}` }
+    }
+    return { state: 'idle', message: localURL ?? 'Ready' }
+  }
+
+  function sync(): void {
+    const status = resolveStatus()
+    if (status) {
+      reportProgramStatus(status)
+    }
+  }
+
+  return {
+    reportListening(info: { urls: Array<{ url: string }> }) {
+      localURL = info.urls[0]?.url ?? localURL
+      sync()
+    },
+    reportProgress(snapshot: ProgressSnapshot) {
+      if (snapshot.status === 'error') {
+        load = { state: 'error', message: snapshot.error?.message || 'Error' }
+      }
+      else if (snapshot.status !== 'loading' && snapshot.pending) {
+        load = { state: 'working', message: `Rendering ${snapshot.pending.label}` }
+      }
+      else if (snapshot.status === 'loading' || (!snapshot.serving && snapshot.message !== READY_MESSAGE)) {
+        load = {
+          state: 'working',
+          progress: Math.round(snapshot.progress * 100),
+          message: snapshot.message,
+        }
+      }
+      else {
+        load = { state: 'idle' }
+      }
+      sync()
+    },
+    wrap(controller: DevUIController): DevUIController {
+      return {
+        ...controller,
+        setStatus(next, note) {
+          controller.setStatus(next, note)
+          restarting = next === 'restarting'
+            ? note || 'Restarting dev server'
+            : undefined
+          if (next === 'ready') {
+            reported = undefined
+            load = { state: 'idle' }
+          }
+          else if (next === 'error') {
+            load = { state: 'error', message: note || 'Error' }
+          }
+          else if (next !== 'restarting') {
+            load = { state: 'working', message: note || 'Compiling changes' }
+          }
+          sync()
+        },
+        settleRestart() {
+          controller.settleRestart()
+          restarting = undefined
+          sync()
+        },
+        pushReport(report) {
+          controller.pushReport(report)
+          reported = {
+            id: report.id,
+            message: firstErrorLine(report.message, 'Error'),
+          }
+          sync()
+        },
+        clearReport(id) {
+          controller.clearReport(id)
+          if (id !== undefined && id !== reported?.id) {
+            return
+          }
+          reported = undefined
+          sync()
+        },
+        setRendering(pending, awaiting) {
+          controller.setRendering(pending, awaiting)
+          rendering = pending?.label
+          sync()
+        },
+      }
+    },
   }
 }
 

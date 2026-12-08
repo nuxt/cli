@@ -92,6 +92,42 @@ interface StreamTap {
 }
 
 const taps = new WeakMap<NodeJS.WriteStream, StreamTap>()
+const rawWriters = new WeakMap<NodeJS.WriteStream, NodeJS.WriteStream['write']>()
+
+/**
+ * Register the underlying `write` saved before a stream wrapper such as the
+ * dev panel replaces it, so out-of-band terminal control sequences can bypass
+ * the wrapper without being captured or triggering a repaint.
+ */
+export function registerTerminalWriter(stream: NodeJS.WriteStream, write: NodeJS.WriteStream['write']): () => void {
+  const previous = rawWriters.get(stream)
+  rawWriters.set(stream, write)
+  return () => {
+    if (rawWriters.get(stream) === write) {
+      if (previous) {
+        rawWriters.set(stream, previous)
+      }
+      else {
+        rawWriters.delete(stream)
+      }
+    }
+  }
+}
+
+/**
+ * Write an out-of-band terminal control sequence directly to `stream`,
+ * bypassing consola, stream taps (spacing tracker, phase reporter) and any
+ * active panel surface capture.
+ */
+export function writeTerminalControl(chunk: string, stream: NodeJS.WriteStream = process.stdout): void {
+  const raw = rawWriters.get(stream) ?? baseWrite(stream)
+  const tap = taps.get(stream)
+  if (tap && raw === tap.wrapper) {
+    tap.write(chunk)
+    return
+  }
+  raw.call(stream, chunk)
+}
 
 export interface OutputTap {
   /** Write to the stream without notifying any listener, including your own. */
