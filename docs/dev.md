@@ -106,7 +106,7 @@ The trace is built from the [tracing channels](https://nodejs.org/api/diagnostic
 
 ### Disabling the UI
 
-Pass `--no-tui` or set `NUXT_TUI=plain` to stream logs instead. You can also force the UI _on_ by passing `NUXT_TUI=1` (though this doesn't do anything if the output is piped or redirected).
+Pass `--no-tui` or set `NUXT_TUI=plain` to stream logs instead. If you run `nuxt dev` alongside other tasks under a parallel runner that shares the terminal (such as `npm-run-all` or `run-p`), set `NUXT_TUI=plain`, pass `--no-tui`, or enable labelled output (for example `run-p -l`) so stdout is piped. You can also force the UI _on_ by passing `NUXT_TUI=1` (though this doesn't do anything if the output is piped or redirected).
 
 ![nuxt dev with plain output](/capture/output/nuxt-dev-plain-static.svg)
 
