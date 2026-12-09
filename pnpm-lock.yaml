@@ -373,7 +373,7 @@ importers:
         specifier: ^1.9.0
         version: 1.9.0
       '@nuxt/docs':
-        specifier: ^4.0.0
+        specifier: ^4.0.0 || ^5.0.0-0
         version: 4.5.2
       args-tokenizer:
         specifier: ^0.3.0
