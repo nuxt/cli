@@ -250,6 +250,28 @@ describe('fork pool', () => {
     expect(fork).toHaveBeenCalledTimes(1)
   })
 
+  it('should wait for warming forks and ones already closing before shutdown', async () => {
+    const pool = createPool()
+    const active = await pool.getFork(context)
+    const [serving, idle] = forks
+    const activeClosed = active.close()
+    const stopped = vi.fn()
+    const allClosed = pool.close().then(stopped)
+
+    expect(serving!.sent.filter(message => message.type === 'nuxt:internal:dev:shutdown')).toHaveLength(1)
+    expect(idle!.sent).toContainEqual({ type: 'nuxt:internal:dev:shutdown' })
+    idle!.exit()
+    await Promise.resolve()
+    expect(stopped).not.toHaveBeenCalled()
+
+    pool.startWarming()
+    expect(forks).toHaveLength(2)
+    await expect(pool.getFork(context)).rejects.toThrow('Fork pool is closing')
+    serving!.exit()
+    await Promise.all([activeClosed, allClosed])
+    expect(stopped).toHaveBeenCalledTimes(1)
+  })
+
   it('should kill every fork on exit', async () => {
     const pool = createPool(3)
     await pool.getFork(context)

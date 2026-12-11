@@ -366,8 +366,12 @@ const command = defineCommand({
     // is recorded as current.
     let inFlight: Promise<void> | undefined
     let pendingReason: { reason?: DevRestartReason } | undefined
+    let shuttingDown = false
 
     function restartWithFork(reason?: DevRestartReason): Promise<void> {
+      if (shuttingDown) {
+        return Promise.resolve()
+      }
       if (inFlight) {
         pendingReason = { reason }
         return inFlight
@@ -473,6 +477,9 @@ const command = defineCommand({
       }
       catch (error) {
         await fork?.close()
+        if (shuttingDown) {
+          return
+        }
         const detail = error instanceof Error
           ? error.message
           : String(error)
@@ -490,6 +497,10 @@ const command = defineCommand({
         return
       }
 
+      if (shuttingDown) {
+        await fork.close()
+        return
+      }
       serving = true
       devUI.setStatus('ready')
       fork.promote()
@@ -506,9 +517,8 @@ const command = defineCommand({
     onRestart(restart)
 
     async function closeAll() {
-      if (closeCurrent !== close) {
-        await closeCurrent()
-      }
+      shuttingDown = true
+      await pool.close()
       await close()
     }
 

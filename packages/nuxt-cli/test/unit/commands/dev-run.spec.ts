@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const {
   close,
+  closePool,
   createFork,
   getFork,
   initialize,
@@ -21,6 +22,7 @@ const {
   takeOverServer,
 } = vi.hoisted(() => ({
   close: vi.fn(() => Promise.resolve()),
+  closePool: vi.fn(() => Promise.resolve()),
   createFork: vi.fn(),
   getFork: vi.fn(),
   initialize: vi.fn(),
@@ -62,7 +64,7 @@ vi.mock('../../../src/dev/pool', () => ({
 
     startWarming = startWarming
     getFork = getFork
-    killAll = vi.fn()
+    close = closePool
   },
 }))
 
@@ -238,6 +240,24 @@ describe('dev command fork pool', () => {
 
     onFileChange.mock.calls[0]![0]()
     expect(startWarming).toHaveBeenCalledTimes(1)
+  })
+
+  it('should wait for the fork pool even if the original server is still active', async () => {
+    let releasePool!: () => void
+    closePool.mockReturnValueOnce(new Promise<void>((resolve) => {
+      releasePool = resolve
+    }))
+    const { result } = await runDev(['--fork'])
+    const closing = (result as { close: () => Promise<void> }).close()
+    try {
+      expect(closePool).toHaveBeenCalledTimes(1)
+      expect(close).not.toHaveBeenCalled()
+    }
+    finally {
+      releasePool()
+      await closing
+    }
+    expect(close).toHaveBeenCalledTimes(1)
   })
 
   it('should hand the pool the arguments the session was started with', async () => {

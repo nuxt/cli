@@ -22,7 +22,7 @@ interface PooledFork {
   process: ChildProcess
   ready: Promise<void>
   isReady: boolean
-  closing: boolean
+  closing?: Promise<void>
   /** Whether this fork is the one serving the app, so its crash ends the session. */
   serving: boolean
 }
@@ -48,6 +48,7 @@ export class ForkPool {
   private idle: PooledFork[] = []
   private poolSize: number
   private warming = false
+  private closed = false
   private options: ForkPoolOptions
 
   constructor(options: ForkPoolOptions) {
@@ -72,19 +73,25 @@ export class ForkPool {
   }
 
   startWarming(): void {
-    if (!this.warming) {
+    if (!this.closed && !this.warming) {
       this.warming = true
       this.fill()
     }
   }
 
   async getFork(context: NuxtDevContext, options: GetForkOptions = {}): Promise<ActiveFork> {
+    if (this.closed) {
+      throw new Error('Fork pool is closing')
+    }
     // File changes are invisible here once a fork serves the app.
     this.warming = true
 
     const fork = this.idle.find(f => f.isReady) ?? this.idle[0] ?? this.createFork()
     this.idle = this.idle.filter(f => f !== fork)
     await fork.ready
+    if (this.closed) {
+      throw new Error('Fork pool is closing')
+    }
 
     const serving = trackServing(fork.process)
     // Not every caller awaits `serving`.
@@ -117,6 +124,12 @@ export class ForkPool {
       },
       close: () => this.closeFork(fork),
     }
+  }
+
+  /** Wait for every fork, including idle forks that still hold the terminal. */
+  async close(): Promise<void> {
+    this.closed = true
+    await Promise.all([...this.forks].map(fork => this.closeFork(fork)))
   }
 
   private fill(): void {
@@ -165,7 +178,6 @@ export class ForkPool {
         childProc.on('close', () => reject(new Error('Dev server fork exited before it finished starting.')))
       }),
       isReady: false,
-      closing: false,
       serving: false,
     }
     pooledFork.ready.then(() => {
@@ -186,13 +198,16 @@ export class ForkPool {
   }
 
   /** Ask a fork to run its `close` hooks and exit, signalling it if that fails or takes too long. */
-  private async closeFork(fork: PooledFork): Promise<void> {
-    const alive = !fork.closing && fork.process.exitCode === null
-    fork.closing = true
-    // A fork we are shutting down on purpose must not end the session.
+  private closeFork(fork: PooledFork): Promise<void> {
+    // Keep closing forks in the pool until they exit so session shutdown can
+    // also wait for a previous server that is still tearing down.
+    this.idle = this.idle.filter(idle => idle !== fork)
     fork.serving = false
-    this.forget(fork)
-    if (!alive) {
+    return fork.closing ??= this.stopFork(fork).finally(() => this.forget(fork))
+  }
+
+  private async stopFork(fork: PooledFork): Promise<void> {
+    if (fork.process.exitCode !== null || fork.process.signalCode != null) {
       return
     }
 
