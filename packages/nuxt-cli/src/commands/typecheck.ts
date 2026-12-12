@@ -11,7 +11,7 @@ import { cancel, confirm, isCancel, select } from '@clack/prompts'
 import { defineCommand } from 'citty'
 import { resolveModulePath } from 'exsolve'
 import { dirname, resolve } from 'pathe'
-import { readPackageJSON, readTSConfig } from 'pkg-types'
+import { readPackageJSON, readTSConfig, resolveTSConfig } from 'pkg-types'
 import { hasTTY } from 'std-env'
 import { x } from 'tinyexec'
 
@@ -190,9 +190,19 @@ export default defineCommand({
     const { writeTypes, writeTypesInChild } = await import('../utils/write-types')
     reportProgramStatus({ state: 'working', message: 'Generating types' })
     let tsConfig: TSConfig
+    let tsConfigReadFailed = false
     try {
       ;[tsConfig] = await Promise.all([
-        readTSConfig(cwd).catch(() => ({} as TSConfig)),
+        readTSConfig(cwd).catch(async (error) => {
+          // A missing tsconfig is fine (detection simply finds no references);
+          // only surface failures to read an existing one.
+          const found = await resolveTSConfig(cwd).then(() => true, () => false)
+          if (found) {
+            tsConfigReadFailed = true
+            logger.warn(`Failed to read ${styleText('cyan', 'tsconfig.json')}: ${firstErrorLine(error)}`)
+          }
+          return {} as TSConfig
+        }),
         (hasOverrides ? writeTypes : writeTypesInChild)({
           cwd,
           dotenv: ctx.args.dotenv,
@@ -212,7 +222,11 @@ export default defineCommand({
       throw error
     }
 
-    const useProjectReferences = ctx.args.build ?? supportsProjectReferences(tsConfig)
+    // If the tsconfig could not be read, detection cannot be trusted: a
+    // solution-style config would otherwise be checked as an empty project
+    // and pass without checking anything. Default to build mode (the
+    // checker itself parses tsconfig as JSONC), unless the user opted out.
+    const useProjectReferences = ctx.args.build ?? (tsConfigReadFailed || supportsProjectReferences(tsConfig))
 
     if (ctx.args.build === undefined && !useProjectReferences && hasNuxtProjectReferences(tsConfig)) {
       logger.warn(`Your ${styleText('cyan', 'tsconfig.json')} references Nuxt's generated project configs but also includes source files of its own, so type-checking will not run in build mode. Add ${styleText('cyan', '"files": []')} to your ${styleText('cyan', 'tsconfig.json')}, or pass ${styleText('cyan', '--build')} to override.`)

@@ -273,6 +273,25 @@ describe('typecheck build mode', () => {
 
     expect(tinyexec).toHaveBeenCalledWith(expect.anything(), ['-b', '--noEmit'], expect.anything())
   })
+
+  it('should fall back to build mode when tsconfig cannot be read', async () => {
+    await writeFile(join(cwd, 'tsconfig.json'), '{ invalid json }')
+
+    const { output } = await runTypecheck()
+
+    expect(output).toContain('Failed to read')
+    expect(output).toContain('tsconfig.json')
+    expect(tinyexec).toHaveBeenCalledWith(expect.anything(), ['-b', '--noEmit'], expect.anything())
+  })
+
+  it('should respect `--no-build` when tsconfig cannot be read', async () => {
+    await writeFile(join(cwd, 'tsconfig.json'), '{ invalid json }')
+
+    const { output } = await runTypecheck(['--no-build'])
+
+    expect(output).toContain('Failed to read')
+    expect(tinyexec).toHaveBeenCalledWith(expect.anything(), ['--noEmit'], expect.anything())
+  })
 })
 
 describe('typecheck results', () => {
