@@ -11,6 +11,7 @@ export const nuxiCommands = [
   'dev',
   'devtools',
   'docs',
+  'feedback',
   'generate',
   'info',
   'init',
