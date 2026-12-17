@@ -1314,7 +1314,7 @@ describe('dev server shutdown', () => {
       res.end('app')
     }
     loadNuxt.mockImplementation(() => Promise.resolve(nuxt))
-    const server = createServer()
+    const server = createServer({ captureUIEvents: true })
     await server.init()
 
     await get(server)
@@ -1327,7 +1327,7 @@ describe('dev server shutdown', () => {
     expect(labels).toEqual(['GET%20%2F', 'GET%20%2Fabout'])
   })
 
-  it('should replace attribution headers a client sent itself', async () => {
+  it('should not label requests when nothing will take the label off again', async () => {
     let seen: Record<string, string> = {}
     let raw: string[] = []
     const nuxt = createNuxt()
@@ -1338,6 +1338,30 @@ describe('dev server shutdown', () => {
     }
     loadNuxt.mockImplementation(() => Promise.resolve(nuxt))
     const server = createServer()
+    await server.init()
+
+    const { port } = server.listener.address as AddressInfo
+    await fetch(`http://127.0.0.1:${port}/api/proxy?token=secret`, {
+      headers: { 'x-nuxt-dev-request-label': 'GET%20%2Fsomewhere-else' },
+    }).then(response => response.text())
+
+    expect(seen['x-nuxt-dev-request-id']).toMatch(/^[0-9a-f-]{36}$/)
+    expect(seen).not.toHaveProperty('x-nuxt-dev-request-label')
+    expect(raw.map(value => value.toLowerCase())).not.toContain('x-nuxt-dev-request-label')
+    expect(raw.join('\n')).not.toContain('secret')
+  })
+
+  it('should replace attribution headers a client sent itself', async () => {
+    let seen: Record<string, string> = {}
+    let raw: string[] = []
+    const nuxt = createNuxt()
+    nuxt.server.handler = (req: any, res) => {
+      seen = req.headers
+      raw = req.rawHeaders
+      res.end('app')
+    }
+    loadNuxt.mockImplementation(() => Promise.resolve(nuxt))
+    const server = createServer({ captureUIEvents: true })
     await server.init()
 
     const { port } = server.listener.address as AddressInfo

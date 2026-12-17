@@ -28,8 +28,14 @@ export function createRequest(label: string): InflightRequest {
   }
 }
 
-/** Stamp `req` with a fresh identity, overwriting any client-supplied copy in `headers` and `rawHeaders`. */
-export function attachRequest(req: IncomingMessage): InflightRequest {
+/**
+ * Stamp `req` with a fresh identity, overwriting any client-supplied copy in `headers` and `rawHeaders`.
+ *
+ * The label is only added when `withLabel` is set, which is when the request context plugin is
+ * registered to read it and take it off again. Without the plugin it would reach the app, and
+ * anything the app forwards its headers to.
+ */
+export function attachRequest(req: IncomingMessage, withLabel?: boolean): InflightRequest {
   if (req.headers[REQUEST_HEADER] !== undefined || req.headers[REQUEST_LABEL_HEADER] !== undefined) {
     for (let i = req.rawHeaders.length - 2; i >= 0; i -= 2) {
       const name = req.rawHeaders[i]?.toLowerCase()
@@ -37,12 +43,16 @@ export function attachRequest(req: IncomingMessage): InflightRequest {
         req.rawHeaders.splice(i, 2)
       }
     }
+    delete req.headers[REQUEST_LABEL_HEADER]
   }
   const request = createRequest(`${req.method || 'GET'} ${req.url || '/'}`)
-  const label = encodeURIComponent(request.label)
   req.headers[REQUEST_HEADER] = request.id
-  req.headers[REQUEST_LABEL_HEADER] = label
-  req.rawHeaders.push(REQUEST_HEADER, request.id, REQUEST_LABEL_HEADER, label)
+  req.rawHeaders.push(REQUEST_HEADER, request.id)
+  if (withLabel) {
+    const label = encodeURIComponent(request.label)
+    req.headers[REQUEST_LABEL_HEADER] = label
+    req.rawHeaders.push(REQUEST_LABEL_HEADER, label)
+  }
   return request
 }
 
