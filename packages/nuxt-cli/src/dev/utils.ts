@@ -359,7 +359,8 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
         })
         return
       }
-      const request = attachRequest(req)
+      // Only the dashboard's request context plugin reads the label.
+      const request = attachRequest(req, options.captureUIEvents)
       if (!options.captureUIEvents) {
         return this.#serve(req, res)
       }
