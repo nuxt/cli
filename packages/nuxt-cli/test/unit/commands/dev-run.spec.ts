@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const {
   close,
   createFork,
-  dismissAccessNotices,
+  retireAccessNotices,
   showAccessNotice,
   getFork,
   initialize,
@@ -24,7 +24,7 @@ const {
 } = vi.hoisted(() => ({
   close: vi.fn(() => Promise.resolve()),
   createFork: vi.fn(),
-  dismissAccessNotices: vi.fn(),
+  retireAccessNotices: vi.fn(),
   showAccessNotice: vi.fn(),
   getFork: vi.fn(),
   initialize: vi.fn(),
@@ -47,7 +47,7 @@ vi.mock('../../../src/dev/listen', async importOriginal => ({
   isReusePortSupported,
 }))
 vi.mock('../../../src/dev/preflight', () => ({ preflight }))
-vi.mock('../../../src/dev/access/notify', () => ({ dismissAccessNotices, showAccessNotice }))
+vi.mock('../../../src/dev/access/notify', () => ({ retireAccessNotices, showAccessNotice }))
 vi.mock('../../../src/dev/shortcuts', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/dev/shortcuts')>(),
   setupShortcuts,
@@ -301,7 +301,28 @@ describe('dev command fork pool', () => {
     await onRestart.mock.calls[0]![0]({ type: 'shortcut' })
 
     expect(showAccessNotice).toHaveBeenCalledWith(notice, '1')
-    expect(dismissAccessNotices).toHaveBeenCalledWith('1')
+    expect(retireAccessNotices).toHaveBeenCalledExactlyOnceWith(undefined)
+
+    await onRestart.mock.calls[0]![0]({ type: 'shortcut' })
+
+    expect(showAccessNotice).toHaveBeenLastCalledWith(notice, '2')
+    expect(retireAccessNotices).toHaveBeenLastCalledWith('1')
+  })
+
+  it('should withdraw the access codes of a fork that could not serve', async () => {
+    const serving = Promise.reject(new Error('fork died'))
+    serving.catch(() => {})
+    getFork.mockResolvedValue({
+      pid: 999,
+      serving,
+      promote: vi.fn(),
+      close: vi.fn(() => Promise.resolve()),
+    })
+    await runDev(['--fork'])
+
+    await onRestart.mock.calls[0]![0]({ type: 'shortcut' })
+
+    expect(retireAccessNotices).toHaveBeenCalledExactlyOnceWith('1')
   })
 
   it('should keep the current server when the incoming fork cannot serve', async () => {

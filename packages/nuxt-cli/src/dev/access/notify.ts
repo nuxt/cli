@@ -22,17 +22,21 @@ export type AccessNotice
   }
   | { kind: 'dismiss', id: string }
 
-const shown = new Map<string, { dismiss?: () => void, timer: ReturnType<typeof setTimeout>, source?: string }>()
+const shown = new Map<string, { dismiss?: () => void, timer: ReturnType<typeof setTimeout>, source: string }>()
+const retired = new Set<string>()
 
 /**
  * Show an access code, or withdraw one that has been used or has ended, in
  * the terminal of this process. The interactive dev UI holds the code on its
  * status line until it is withdrawn. `source` names the dev server process
- * the code belongs to.
+ * the code belongs to: this one unless given.
  */
-export function showAccessNotice(notice: AccessNotice, source?: string): void {
+export function showAccessNotice(notice: AccessNotice, source = 'self'): void {
   if (notice.kind === 'dismiss') {
     dismiss(notice.id)
+    return
+  }
+  if (retired.has(source)) {
     return
   }
   dismiss(notice.id)
@@ -62,10 +66,14 @@ export function showAccessNotice(notice: AccessNotice, source?: string): void {
   shown.set(notice.id, { dismiss: withdraw, timer, source })
 }
 
-/** Withdraw the codes of every dev server process but `source`, since no other one is serving. */
-export function dismissAccessNotices(source?: string): void {
+/**
+ * Withdraw the codes of a dev server process that no longer serves, or never
+ * will, and ignore any it shows from now on: no other process can verify them.
+ */
+export function retireAccessNotices(source = 'self'): void {
+  retired.add(source)
   for (const [id, entry] of [...shown]) {
-    if (entry.source !== source) {
+    if (entry.source === source) {
       dismiss(id)
     }
   }

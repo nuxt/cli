@@ -14,7 +14,7 @@ import { join } from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ACCESS_PATH } from '../../../src/dev/access/guard'
-import { dismissAccessNotices, showAccessNotice } from '../../../src/dev/access/notify'
+import { retireAccessNotices, showAccessNotice } from '../../../src/dev/access/notify'
 import { TOKEN_HEADER } from '../../../src/dev/access/request'
 import { accessDir, GRANT_TTL_MS, hashSecret, removeGrants, writeGrant } from '../../../src/dev/access/store'
 import { registerTerminalHost } from '../../../src/utils/terminal-host'
@@ -1025,8 +1025,9 @@ describe('access code notices', () => {
     }
   })
 
-  it('should withdraw the codes of a dev server process that no longer serves', () => {
+  it('should withdraw the codes of a dev server process that no longer serves, and ignore its new ones', () => {
     const dismissed: string[] = []
+    const shown: string[] = []
     const release = registerTerminalHost({
       version: 1,
       withTerminal: work => work(),
@@ -1034,10 +1035,13 @@ describe('access code notices', () => {
         update: () => {},
         stop: () => {},
       }),
-      notify: ({ title }) => ({
-        dismiss: () => dismissed.push(title!),
-        dismissed: Promise.resolve(),
-      }),
+      notify: ({ title }) => {
+        shown.push(title!)
+        return {
+          dismiss: () => dismissed.push(title!),
+          dismissed: Promise.resolve(),
+        }
+      },
     })
     try {
       const expires = Date.now() + 5 * 60_000
@@ -1060,12 +1064,22 @@ describe('access code notices', () => {
         ring: false,
       }, '2')
 
-      dismissAccessNotices('2')
+      retireAccessNotices('1')
+      showAccessNotice({
+        kind: 'code',
+        id: 'late',
+        ip: '192.168.1.22',
+        label: 'c',
+        code: 'CCCC',
+        expires,
+        ring: false,
+      }, '1')
 
       expect(dismissed).toEqual(['Access code for 192.168.1.20 (a): AAAA'])
+      expect(shown).not.toContain('Access code for 192.168.1.22 (c): CCCC')
     }
     finally {
-      dismissAccessNotices('none')
+      retireAccessNotices('2')
       release()
     }
   })

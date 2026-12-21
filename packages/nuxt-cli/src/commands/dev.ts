@@ -15,7 +15,7 @@ import { defineCommand } from 'citty'
 import { isBun, isTest } from 'std-env'
 import { satisfies } from 'verkit'
 
-import { dismissAccessNotices, showAccessNotice } from '../dev/access/notify'
+import { retireAccessNotices, showAccessNotice } from '../dev/access/notify'
 import { closeInspector, openInspector, resolveInspectOptions } from '../dev/inspect'
 import { isReusePortSupported, parsePort } from '../dev/listen'
 import { ForkPool } from '../dev/pool'
@@ -361,6 +361,7 @@ const command = defineCommand({
     let closeCurrent = close
     let currentPid = process.pid
     let forks = 0
+    let currentNoticeSource: string | undefined
 
     // A hard restart can be asked for from several places at once (the config
     // watcher, the `r` shortcut, and the fork that is currently serving), and two
@@ -478,6 +479,7 @@ const command = defineCommand({
         await fork.serving
       }
       catch (error) {
+        retireAccessNotices(noticeSource)
         await fork?.close()
         const detail = error instanceof Error
           ? error.message
@@ -499,7 +501,8 @@ const command = defineCommand({
       serving = true
       devUI.setStatus('ready')
       fork.promote()
-      dismissAccessNotices(noticeSource)
+      retireAccessNotices(currentNoticeSource)
+      currentNoticeSource = noticeSource
       const closePrevious = handover ? closeCurrent : undefined
       closeCurrent = fork.close
       currentPid = fork.pid ?? currentPid
