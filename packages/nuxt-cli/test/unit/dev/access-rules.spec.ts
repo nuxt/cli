@@ -85,7 +85,7 @@ function accessRequest(options: { peer?: string, host?: string, headers?: Record
 
 /** A non-loopback IPv4 address of this machine, if it has one. */
 function ownNetworkAddress(): string | undefined {
-  return Object.values(networkInterfaces()).flat().find(info => info && !info.internal && info.family === 'IPv4')?.address
+  return Object.values(networkInterfaces()).flat().find(info => info && !info.internal && info.family === 'IPv4' && !info.address.startsWith('169.254.'))?.address
 }
 
 describe('ip addresses', () => {
