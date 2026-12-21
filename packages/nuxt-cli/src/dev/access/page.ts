@@ -21,7 +21,7 @@ const STYLE = `:root{color-scheme:light dark;--bg:#fff;--fg:#0a0a0a;--muted:#737
 @media (prefers-color-scheme:dark){:root{--bg:#0a0a0a;--fg:#fff;--muted:#a3a3a3;--faint:#404040;--line:#6b6b6b;--accent:#00dc82;--error:#f87171}}
 *{box-sizing:border-box}
 html{background:var(--bg);color:var(--fg);font:1rem/1.5 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif;letter-spacing:.025em;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
-body{display:grid;place-items:center;min-height:100vh;min-height:100dvh;margin:0;padding:max(1.5rem,env(safe-area-inset-top)) max(1.5rem,env(safe-area-inset-right)) max(1.5rem,env(safe-area-inset-bottom)) max(1.5rem,env(safe-area-inset-left))}
+body{display:grid;place-items:start center;min-height:100vh;min-height:100dvh;margin:0;padding:max(clamp(3rem,18vh,10rem),env(safe-area-inset-top)) max(1.5rem,env(safe-area-inset-right)) max(1.5rem,env(safe-area-inset-bottom)) max(1.5rem,env(safe-area-inset-left))}
 main{display:flex;flex-direction:column;align-items:center;gap:1.5rem;width:100%;max-width:520px;text-align:center}
 h1{margin:0 0 .5rem;font-size:1.5rem;font-weight:600;line-height:2rem;text-wrap:balance}
 p{margin:0;color:var(--muted);text-wrap:balance;overflow-wrap:anywhere}
@@ -40,9 +40,13 @@ form,.actions{display:flex;flex-direction:column;gap:1rem;width:100%;max-width:2
 @media (min-width:640px){h1{font-size:1.875rem;line-height:2.25rem}}
 @media (prefers-reduced-motion:no-preference){#code,.option,.button{transition:color .15s,background-color .15s,border-color .15s}}`
 
+/** Submits the code form once a whole code is typed. The form works the same without it. */
+const AUTO_SUBMIT = `const c=document.getElementById('code');c.addEventListener('input',()=>{if(c.value.replace(/[\\s-]/g,'').length===4)c.form.requestSubmit()})`
+
 const CSP = [
   `default-src 'none'`,
   `style-src '${sha256(STYLE)}'`,
+  `script-src '${sha256(AUTO_SUBMIT)}'`,
   `form-action 'self'`,
   `base-uri 'none'`,
   `frame-ancestors 'none'`,
@@ -91,21 +95,22 @@ export function accessPage(options: AccessPageOptions): AccessResponse {
     request: `<div>
 <h1>This development server is protected</h1>
 <p>Only approved devices can open it.</p>
-</div>${message}
+</div>
 <form method="post" action="${action}">
 <input type="hidden" name="action" value="request">${back}${approveIP}
 <button class="button" type="submit">Request access</button>
-</form>`,
+</form>${message}`,
     verify: `<div>
 <h1><label for="code">Enter the access code</label></h1>
 <p id="hint">Type the 4-character code shown in the terminal of the development server.</p>
-</div>${message}
+</div>
 <form method="post" action="${action}" autocomplete="off">
 <input type="hidden" name="action" value="verify">
-<input type="hidden" name="secret" value="${escapeHTML(options.secret || '')}">${back}
-<input id="code" name="code" type="text" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="4" placeholder="XXXX" aria-describedby="${message ? 'status hint' : 'hint'}" required autofocus>${ipOption}
+<input type="hidden" name="secret" value="${escapeHTML(options.secret || '')}">${back}${ipOption}
+<input id="code" name="code" type="text" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="4" placeholder="XXXX" aria-describedby="${message ? 'status hint' : 'hint'}" required autofocus>
 <button class="button" type="submit">Continue</button>
-</form>`,
+</form>${message}
+<script>${AUTO_SUBMIT}</script>`,
     done: `<div>
 <h1>Access approved</h1>${message}
 </div>

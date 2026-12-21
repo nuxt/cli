@@ -815,14 +815,15 @@ describe('access page', () => {
       ip: '<b>',
       message: '<script>',
     })
-    expect(page.body).not.toMatch(/<script|<img|<b>/i)
+    expect(page.body!.match(/<script\b[^>]*>/gi)).toEqual(['<script>'])
+    expect(page.body).not.toMatch(/<img|<b>/i)
     expect(page.body).toContain('&#34;&#62;&#60;script&#62;')
   })
 
-  it('should run no scripts and name no framework', () => {
+  it('should run no script but its own and name no framework', () => {
     const page = accessPage({ action: '/__dev_access', status: 403 })
     expect(page.headers['content-security-policy']).toMatch(/default-src 'none'/)
-    expect(page.headers['content-security-policy']).not.toMatch(/script-src/)
+    expect(page.headers['content-security-policy']).not.toMatch(/unsafe-inline|unsafe-eval/)
     expect(page.headers['x-frame-options']).toBe('DENY')
     expect(page.headers['cache-control']).toBe('no-store')
     for (const step of ['request', 'verify', 'done'] as const) {
@@ -833,8 +834,24 @@ describe('access page', () => {
         secret: 's',
         message: 'Message.',
       })
-      expect(body, step).not.toMatch(/<script|nuxt|nitro|vite|vue/i)
+      expect(body!.match(/<script\b[^>]*>/gi) ?? [], step).toHaveLength(step === 'verify'
+        ? 1
+        : 0)
+      expect(body, step).not.toMatch(/nuxt|nitro|vite|vue/i)
     }
+  })
+
+  it('should offer the address option before the code, and report a status after the form', () => {
+    const { body } = accessPage({
+      action: '/__dev_access',
+      status: 403,
+      step: 'verify',
+      secret: 's',
+      ip: '192.168.1.20',
+      message: 'Wrong code. 4 tries left.',
+    })
+    expect(body!.indexOf('id="ip"')).toBeLessThan(body!.indexOf('id="code"'))
+    expect(body!.indexOf('</form>')).toBeLessThan(body!.indexOf('id="status"'))
   })
 
   it('should only use what its content security policy allows', () => {
@@ -849,10 +866,13 @@ describe('access page', () => {
     const styles = [
       ...page.body!.matchAll(/<style>([^<]*)<\/style>/g),
     ]
+    const script = page.body!.slice(page.body!.indexOf('<script>') + '<script>'.length, page.body!.indexOf('</script>'))
     expect(styles).toHaveLength(1)
+    expect(page.body!.match(/<script\b[^>]*>/gi)).toEqual(['<script>'])
     expect(page.headers['content-security-policy']).toBe([
       `default-src 'none'`,
       `style-src 'sha256-${createHash('sha256').update(styles[0]![1]!).digest('base64')}'`,
+      `script-src 'sha256-${createHash('sha256').update(script).digest('base64')}'`,
       `form-action 'self'`,
       `base-uri 'none'`,
       `frame-ancestors 'none'`,
