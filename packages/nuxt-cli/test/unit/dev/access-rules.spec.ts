@@ -18,15 +18,23 @@ import { readCredentials, stripCredentials, toAccessRequest, TOKEN_HEADER } from
 import { Grants, hashSecret, readGrants, removeGrants, safeEqual, writeGrant } from '../../../src/dev/access/store'
 import { ipApprovalApplies, isCrossSiteRequest, isLocalRequest, isNavigationRequest, isPageRequest, parseHostname } from '../../../src/dev/access/trust'
 
-const { routeTable } = vi.hoisted(() => ({
+const { afterRead, routeTable } = vi.hoisted(() => ({
   routeTable: { value: undefined as string | undefined },
+  afterRead: { run: undefined as ((path: string) => Promise<void>) | undefined },
 }))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
-  const readFile = ((path: unknown, ...args: unknown[]) => path === '/proc/net/route' && routeTable.value !== undefined
-    ? Promise.resolve(routeTable.value)
-    : (actual.readFile as (...args: unknown[]) => unknown)(path, ...args)) as typeof actual.readFile
+  const readFile = (async (path: unknown, ...args: unknown[]) => {
+    if (path === '/proc/net/route' && routeTable.value !== undefined) {
+      return routeTable.value
+    }
+    const content = await (actual.readFile as (...args: unknown[]) => Promise<unknown>)(path, ...args)
+    const run = afterRead.run
+    afterRead.run = undefined
+    await run?.(String(path))
+    return content
+  }) as typeof actual.readFile
   return { ...actual, readFile }
 })
 
@@ -695,6 +703,28 @@ describe('grants', () => {
     expect(await grants.find('token', 'broken')).toBeUndefined()
     expect(await grants.find('ip', '192.168.1.20')).toBeUndefined()
     expect(await readGrants(dir)).toEqual([])
+    expect(await readdir(dir)).toEqual([])
+  })
+
+  it('should keep a grant renewed while an expired one was being read', async () => {
+    await writeGrant(dir, {
+      kind: 'ip',
+      hash: hashSecret('192.168.1.20'),
+      expires: Date.now() - 1,
+      ip: '192.168.1.20',
+    })
+    afterRead.run = () => writeGrant(dir, {
+      kind: 'ip',
+      hash: hashSecret('192.168.1.20'),
+      expires: Date.now() + 60_000,
+      ip: '192.168.1.20',
+    })
+
+    await readGrants(dir)
+
+    expect(await readGrants(dir)).toEqual([
+      expect.objectContaining({ kind: 'ip', ip: '192.168.1.20' }),
+    ])
   })
 
   it('should close the connections of a revoked grant, and only those', async () => {

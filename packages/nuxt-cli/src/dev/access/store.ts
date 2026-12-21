@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 
 import { join } from 'pathe'
 
@@ -92,13 +92,18 @@ export async function readGrants(dir: string): Promise<Grant[]> {
     if (!match) {
       return
     }
-    const text = await readFile(join(dir, name), 'utf8').catch(() => undefined)
+    const file = join(dir, name)
+    const read = await stat(file).catch(() => undefined)
+    const text = read && await readFile(file, 'utf8').catch(() => undefined)
     const grant = text && parseGrant(match[1] as GrantKind, match[2]!, text)
     if (grant) {
       grants.push(grant)
+      return
     }
-    else if (text !== undefined) {
-      await rm(join(dir, name), { force: true }).catch(() => {})
+    // A grant renewed meanwhile has replaced the file, which then has to stay.
+    const current = text !== undefined && await stat(file).catch(() => undefined)
+    if (current && current.ino === read!.ino && current.mtimeMs === read!.mtimeMs) {
+      await rm(file, { force: true }).catch(() => {})
     }
   }))
   return grants
