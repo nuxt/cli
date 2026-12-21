@@ -17,6 +17,7 @@ import { ACCESS_PATH } from '../../../src/dev/access/guard'
 import { retireAccessNotices, showAccessNotice } from '../../../src/dev/access/notify'
 import { TOKEN_HEADER } from '../../../src/dev/access/request'
 import { accessDir, GRANT_TTL_MS, hashSecret, removeGrants, writeGrant } from '../../../src/dev/access/store'
+import { logger } from '../../../src/utils/logger'
 import { registerTerminalHost } from '../../../src/utils/terminal-host'
 
 const { buildNuxt, loadNuxt, writeTypes } = vi.hoisted(() => ({
@@ -413,6 +414,38 @@ describe('dev server access control', () => {
 
     const page = await send(port, { path: `${ACCESS_PATH}?return=${encodeURIComponent('https://evil.example')}`, headers: REMOTE_BROWSER })
     expect(page.body).not.toContain('evil.example')
+  })
+
+  it('should pause the access codes of a client that typed too many wrong ones, and only that client', async () => {
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
+    const { server } = await startServer()
+    const lan = { host: '192.168.1.10:3000', origin: 'http://192.168.1.10:3000' }
+    const request = async (peer: string) => {
+      const reply = await serveAsPeer(server, peer, { path: ACCESS_PATH, headers: lan, body: 'action=request' })
+      const notice = notices.at(-1) as Extract<AccessNotice, { kind: 'code' }>
+      return {
+        reply,
+        secret: hiddenInput(reply.body, 'secret')!,
+        code: notice.code,
+      }
+    }
+    const verify = (peer: string, secret: string, code: string) => serveAsPeer(server, peer, { path: ACCESS_PATH, headers: lan, body: `action=verify&secret=${secret}&code=${code}` })
+
+    let last: Awaited<ReturnType<typeof verify>> | undefined
+    for (let round = 0; round < 2; round++) {
+      const { secret, code } = await request('192.168.1.20')
+      for (let i = 0; i < 5; i++) {
+        last = await verify('192.168.1.20', secret, code === 'AAAA'
+          ? 'BBBB'
+          : 'AAAA')
+      }
+    }
+
+    expect(last!.body).toContain('Too many were typed: try again later.')
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('Access codes from 192.168.1.20 are paused'))
+    expect((await serveAsPeer(server, '192.168.1.20', { path: ACCESS_PATH, headers: lan, body: 'action=request' })).status).toBe(429)
+    const other = await request('192.168.1.21')
+    expect((await verify('192.168.1.21', other.secret, other.code)).status).toBe(303)
   })
 
   it('should end a request after five wrong codes', async () => {

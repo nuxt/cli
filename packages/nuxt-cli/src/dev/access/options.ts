@@ -127,7 +127,7 @@ function createOriginMatcher(trustedOrigins: string[], cors: unknown): (origin: 
     if (listed.has(normalize(origin))) {
       return true
     }
-    // Read on every check: the listener adds its own origins once it knows its URLs.
+    // Read on every check, since the listener's origins are added after this is resolved.
     const corsOrigin = typeof cors === 'object' && cors
       ? (cors as { origin?: unknown }).origin
       : undefined

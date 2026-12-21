@@ -41,7 +41,7 @@ const FORWARDED_FOR_HEADERS = [
   'x-appengine-user-ip',
 ]
 
-/** Whether a proxy says it forwarded the request, so the peer stands for every client behind it. */
+/** Whether the request carries a proxy's forwarding headers, so its peer may stand for many clients. */
 export function isForwardedRequest(req: AccessRequest): boolean {
   return [...FORWARDED_FOR_HEADERS, 'forwarded', 'x-forwarded-host'].some(name => req.header(name) !== undefined)
 }

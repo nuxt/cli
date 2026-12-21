@@ -217,7 +217,6 @@ export class DevAccessGuard {
     }
   }
 
-  /** What `authorize` says about a request that is not local: `true`, `false`, or nothing. A thrown error refuses it. */
   async #authorize(req: IncomingMessage): Promise<boolean | undefined> {
     const authorize = this.#options.authorize
     if (!authorize) {
@@ -460,7 +459,9 @@ export class DevAccessGuard {
           action: ACCESS_PATH,
           returnTo,
           status: 403,
-          message: 'Wrong code. Request a new one.',
+          message: result.paused
+            ? 'Wrong code. Too many were typed: try again later.'
+            : 'Wrong code. Request a new one.',
         }),
       }
     }

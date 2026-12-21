@@ -97,9 +97,10 @@ export class AccessCodes {
   /** A new request, or `undefined` when codes are paused or too many requests are pending. */
   create(ip: string, label: string): { secret: string, request: CodeRequest } | undefined {
     this.#prune()
+    const client = clientKey(ip)
     let fromIP = 0
     for (const request of this.#requests.values()) {
-      if (request.ip === ip) {
+      if (clientKey(request.ip) === client) {
         fromIP++
       }
     }
@@ -142,13 +143,16 @@ export class AccessCodes {
       client: clientKey(request.ip),
     })
     this.#saveFailures()
-    if (request.tries >= MAX_TRIES) {
+    const paused = !!this.pausedUntil(request.ip)
+    if (paused || request.tries >= MAX_TRIES) {
       this.#requests.delete(hash)
     }
     return {
       status: 'wrong',
-      remaining: MAX_TRIES - request.tries,
-      paused: !!this.pausedUntil(request.ip),
+      remaining: paused
+        ? 0
+        : MAX_TRIES - request.tries,
+      paused,
       request,
     }
   }

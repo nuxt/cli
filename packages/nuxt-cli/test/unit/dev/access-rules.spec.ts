@@ -39,6 +39,14 @@ vi.mock('node:os', async (importOriginal) => {
           cidr: 'fe80::1234/64',
           scopeid: 9,
         },
+        {
+          address: '169.254.1.2',
+          netmask: '255.255.0.0',
+          family: 'IPv4',
+          mac: '00:00:00:00:00:00',
+          internal: false,
+          cidr: '169.254.1.2/16',
+        },
       ],
     }),
   }
@@ -152,7 +160,9 @@ describe('ip addresses', () => {
   it('should not count a link-local address as its own, since another link can use it too', () => {
     expect(isOwnAddress('fe80::1234')).toBe(false)
     expect(isOwnAddress('fe80::1234%eth1')).toBe(false)
+    expect(isOwnAddress('169.254.1.2')).toBe(false)
     expect(isLocalRequest(accessRequest({ peer: 'fe80::1234%eth1' }))).toBe(false)
+    expect(isLocalRequest(accessRequest({ peer: '169.254.1.2' }))).toBe(false)
   })
 
   it('should count an address of this machine as its own', async () => {
@@ -658,6 +668,36 @@ describe('access codes', () => {
       expect(codes.create(`10.0.0.${i}`, 'a')).toBeDefined()
     }
     expect(codes.create('10.0.1.1', 'a')).toBeUndefined()
+  })
+
+  it('should limit pending requests per IPv6 network', () => {
+    const codes = new AccessCodes()
+    expect(codes.create('fd00::1', 'a')).toBeDefined()
+    expect(codes.create('fd00::2', 'a')).toBeDefined()
+    expect(codes.create('fd00::3', 'a')).toBeDefined()
+    expect(codes.create('fd00::4', 'a')).toBeUndefined()
+  })
+
+  it('should end a request once its client is paused, whatever tries it has left', () => {
+    const codes = new AccessCodes()
+    const wrong = (request: { code: string }) => request.code === 'AAAA'
+      ? 'BBBB'
+      : 'AAAA'
+    for (let i = 0; i < 2; i++) {
+      const created = codes.create('192.168.1.20', 'a')!
+      for (let tries = 0; tries < (i === 0
+        ? MAX_TRIES
+        : MAX_CLIENT_FAILURES - MAX_TRIES - 1); tries++) {
+        codes.verify(created.secret, wrong(created.request))
+      }
+    }
+    const last = codes.create('192.168.1.21', 'a')!
+    const late = codes.create('192.168.1.20', 'a')
+    expect(late).toBeDefined()
+
+    expect(codes.verify(late!.secret, wrong(late!.request))).toMatchObject({ status: 'wrong', paused: true, remaining: 0 })
+    expect(codes.verify(late!.secret, late!.request.code)).toEqual({ status: 'unknown' })
+    expect(codes.verify(last.secret, last.request.code)).toMatchObject({ status: 'approved' })
   })
 
   it('should pause every code after too many wrong ones, across restarts', () => {
