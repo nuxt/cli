@@ -477,6 +477,10 @@ export class DevAccessGuard {
           ? (await refuseIPGrant(peer)) ?? 'it cannot vouch for requests to this host.'
           : 'it is unknown.'}`)
       }
+      else if (ipOption !== result.request.ip) {
+        ipRefused = true
+        this.#log(`Not approving the IP address ${ip}: the code was requested from ${result.request.ip}.`)
+      }
       else {
         try {
           await this.state.grants.add('ip', ipOption)

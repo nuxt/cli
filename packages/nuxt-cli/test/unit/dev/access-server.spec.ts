@@ -611,6 +611,23 @@ describe('dev server access control', () => {
     })).toMatchObject({ status: 403 })
   })
 
+  it('should only approve the address the code was requested from', async () => {
+    const { server } = await startServer()
+    const lan = { host: '192.168.1.10:3000', origin: 'http://192.168.1.10:3000' }
+
+    const requested = await serveAsPeer(server, '192.168.1.20', { path: ACCESS_PATH, headers: lan, body: 'action=request&ip=1' })
+    const notice = notices.at(-1) as Extract<AccessNotice, { kind: 'code' }>
+    const verified = await serveAsPeer(server, '192.168.1.21', { path: ACCESS_PATH, headers: lan, body: `action=verify&ip=1&secret=${hiddenInput(requested.body, 'secret')}&code=${notice.code}` })
+
+    expect(verified.body).toContain('This browser is approved. Other requests from this address are not')
+    expect(await serveAsPeer(server, '192.168.1.21', {
+      headers: { host: lan.host },
+    })).toMatchObject({ status: 403 })
+    expect(await serveAsPeer(server, '192.168.1.20', {
+      headers: { host: lan.host },
+    })).toMatchObject({ status: 403 })
+  })
+
   it('should approve only the browser when its address cannot be approved', async () => {
     const { port } = await startServer()
 
