@@ -1,6 +1,7 @@
 import process from 'node:process'
 
 import { defineCommand } from 'citty'
+import { relative } from 'pathe'
 
 import { normalizeIP, refuseIPGrant } from '../dev/access/ip'
 import { TOKEN_HEADER } from '../dev/access/request'
@@ -8,7 +9,7 @@ import { accessDir, GRANT_TTL_MS, hashSecret, randomSecret, readGrants, removeGr
 import { locateProject } from '../dev/preflight'
 import { ActionableError } from '../utils/errors'
 import { logger } from '../utils/logger'
-import { relativeTo, resolveRootDir } from '../utils/paths'
+import { resolveRootDir } from '../utils/paths'
 import { rootDirArgs } from './_shared'
 
 export default defineCommand({
@@ -38,23 +39,26 @@ export default defineCommand({
   },
   async run(ctx) {
     const cwd = resolveRootDir(ctx.args)
+    const ip = ctx.args.ip as string | undefined
+    const actions = [
+      ip !== undefined && `--ip ${ip}`,
+      ctx.args.token && '--token',
+      ctx.args.list && '--list',
+      ctx.args.reset && '--reset',
+    ].filter((action): action is string => !!action)
+    if (actions.length !== 1) {
+      throw new ActionableError('Pass one of `--ip <address>`, `--token`, `--list` or `--reset`.')
+    }
     const project = locateProject(cwd)
     if (!project.isProject) {
+      const where = relative(process.cwd(), project.ancestor ?? cwd)
       throw new ActionableError(project.ancestor
-        ? `No Nuxt project in \`${cwd}\`. A Nuxt project was found in \`${project.ancestor}\`: run \`nuxt approve --cwd ${relativeTo(cwd, project.ancestor, { link: false })}\` to approve clients of its dev server.`
+        ? `No Nuxt project in \`${cwd}\`. A Nuxt project was found in \`${project.ancestor}\`: run \`nuxt approve ${where
+          ? `--cwd ${where} `
+          : ''}${actions[0]}\` to approve clients of its dev server.`
         : `No Nuxt project in \`${cwd}\`. Run \`nuxt approve\` in the project of the dev server, or pass \`--cwd\`.`)
     }
     const dir = accessDir(cwd)
-    const ip = ctx.args.ip as string | undefined
-    const actions = [
-      ip !== undefined,
-      !!ctx.args.token,
-      !!ctx.args.list,
-      !!ctx.args.reset,
-    ].filter(Boolean).length
-    if (actions !== 1) {
-      throw new ActionableError('Pass one of `--ip <address>`, `--token`, `--list` or `--reset`.')
-    }
 
     if (ctx.args.reset) {
       const count = await removeGrants(dir).catch((error: NodeJS.ErrnoException) => {

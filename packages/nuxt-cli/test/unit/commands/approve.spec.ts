@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import process from 'node:process'
 
-import { join } from 'pathe'
+import { join, relative } from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { accessDir, GRANT_TTL_MS, hashSecret, readGrants, writeGrant } from '../../../src/dev/access/store'
@@ -110,8 +110,9 @@ describe('nuxt approve', () => {
 
     await expect(runCommand('approve', [
       join(cwd, 'server'),
-      '--token',
-    ])).rejects.toThrow('nuxt approve --cwd ..')
+      '--ip',
+      '192.168.1.20',
+    ])).rejects.toThrow(`nuxt approve --cwd ${relative(process.cwd(), cwd)} --ip 192.168.1.20`)
     await expect(readdir(join(cwd, 'server'))).resolves.toEqual([])
   })
 
