@@ -32,6 +32,7 @@ vi.mock('../../../src/utils/kit', () => ({
 }))
 
 const { NuxtDevServer } = await import('../../../src/dev/utils')
+const { loadDevServerHint } = await import('../../../src/utils/dev-hint')
 
 type Hook = (...args: any[]) => unknown
 type DevServer = InstanceType<typeof NuxtDevServer>
@@ -934,6 +935,24 @@ describe('dev server access control', () => {
     }))
     await started
     expect((await serveAsPeer(server, '192.168.1.20')).status).toBe(200)
+  })
+
+  it('should remember `trustLocal: false` from a reload for the next run, and not forget it on a failed one', async () => {
+    await mkdir(join(cwd, 'node_modules'))
+    const { server } = await startServer()
+    expect(loadDevServerHint(cwd)?.trustLocal).toBeUndefined()
+
+    loadNuxt.mockImplementation(() => Promise.resolve(createNuxt({
+      devServer: {
+        accessControl: { trustLocal: false },
+      },
+    })))
+    await server.load(true, { type: 'shortcut' })
+    expect(loadDevServerHint(cwd)?.trustLocal).toBe(false)
+
+    loadNuxt.mockImplementation(() => Promise.reject(new Error('broken config')))
+    await server.load(true, { type: 'shortcut' })
+    expect(loadDevServerHint(cwd)?.trustLocal).toBe(false)
   })
 
   it('should not trust this machine until the config loads when the previous run did not', async () => {

@@ -1576,6 +1576,7 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
 
     // A reload keeps the bound listener, so rebuild the `Host` allowlist from the new config.
     this.#syncAllowedHosts(this.#listenOptions)
+    this.#persistDevServerHint(this.#resolveListenOptions().baseURL)
 
     await this.#initializeNuxt(!!reload)
   }
