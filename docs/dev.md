@@ -128,7 +128,7 @@ The same lock file is how [`nuxt curl`](/docs/api/commands/curl) and [`nuxt task
 
 The dev server only responds to your own machine and the clients you approved, whatever it listens on. That covers everything it serves: your pages and server routes, the bundler's modules and source files, HMR WebSockets, and the loading and error pages.
 
-With `--host` (or `--tunnel`), open the Network URL on another device and you get a page with a **Request access** button. The terminal shows a code:
+With `--host`, open the Network URL on another device (or the Tunnel URL with `--tunnel`), and you get a page with a **Request access** button. The terminal shows a code:
 
 ```
 ℹ Access code for 192.168.1.20 (Safari, iPhone), valid for 5 minutes:
@@ -169,7 +169,7 @@ export default defineNuxtConfig({
 Set `devServer.accessControl: false` or `NUXT_DEV_ACCESS_CONTROL=false` to let any client in. Cross-site browser requests are still refused then. Pass `--public` to let any client and any site in. Both are off in StackBlitz and CodeSandbox, which put their own access control in front of the dev server. `NUXT_DEV_ACCESS_CONTROL=true` turns them on whatever else says.
 
 ::note
-Inside a container, requests to a published port come from the container's gateway, as do those from other machines when the port is published on every interface. Approve each browser with its code, or publish the port on `127.0.0.1` only and list the gateway in `trustedIPs`. Behind a reverse proxy running in another container (DDEV, Lando, Traefik), requests come from the proxy's address: approve each browser, or list the proxy's host in `trustedHosts` and its address in `trustedIPs`. On a plain HTTP network address, browsers do not send `Sec-Fetch-*` headers, so a website open on a device whose address is approved can send `GET` requests to your app (it cannot read the responses). Approving only the browser, the default, avoids that.
+Inside a container, requests to a published port come from the container's gateway, as do those from other machines when the port is published on every interface. Approve each browser with its code, or publish the port on `127.0.0.1` only and list the gateway in `trustedIPs`. Behind a reverse proxy running in another container (DDEV, Lando, Traefik), requests come from the proxy's address: approve each browser, or list the proxy's host in `trustedHosts` and its address in `trustedIPs`, which lets in every client that can reach the proxy. On a plain HTTP network address, browsers do not send `Sec-Fetch-*` headers, so a website open on a device whose address is approved can send `GET` requests to your app (it cannot read the responses). Approving only the browser, the default, avoids that, except for navigations: a link or a `GET` form on another site still opens your app with the browser's approval, as it would any site you are signed in to.
 ::
 
 ## HTTPS
