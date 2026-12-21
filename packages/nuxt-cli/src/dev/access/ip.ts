@@ -133,11 +133,12 @@ let ownAddresses: { addresses: Set<string>, expires: number } | undefined
 
 /**
  * Whether `ip` is assigned to a network interface of this machine. Only a
- * process on this machine connects from one of its own addresses.
+ * process on this machine connects from one of its own addresses. Link-local
+ * addresses never count, since a device on another link can use the same one.
  */
 export function isOwnAddress(value: string | undefined): boolean {
   const ip = normalizeIP(value)
-  if (!ip) {
+  if (!ip || matchesCIDR(ip, 'fe80::/10') || matchesCIDR(ip, '169.254.0.0/16')) {
     return false
   }
   const now = Date.now()

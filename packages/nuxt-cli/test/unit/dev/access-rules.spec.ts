@@ -23,6 +23,27 @@ const { afterRead, routeTable } = vi.hoisted(() => ({
   afterRead: { run: undefined as ((path: string) => Promise<void>) | undefined },
 }))
 
+vi.mock('node:os', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:os')>()
+  return {
+    ...actual,
+    networkInterfaces: () => ({
+      ...actual.networkInterfaces(),
+      link: [
+        {
+          address: 'fe80::1234',
+          netmask: 'ffff:ffff:ffff:ffff::',
+          family: 'IPv6',
+          mac: '00:00:00:00:00:00',
+          internal: false,
+          cidr: 'fe80::1234/64',
+          scopeid: 9,
+        },
+      ],
+    }),
+  }
+})
+
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   const readFile = (async (path: unknown, ...args: unknown[]) => {
@@ -118,6 +139,12 @@ describe('ip addresses', () => {
     finally {
       routeTable.value = undefined
     }
+  })
+
+  it('should not count a link-local address as its own, since another link can use it too', () => {
+    expect(isOwnAddress('fe80::1234')).toBe(false)
+    expect(isOwnAddress('fe80::1234%eth1')).toBe(false)
+    expect(isLocalRequest(accessRequest({ peer: 'fe80::1234%eth1' }))).toBe(false)
   })
 
   it('should count an address of this machine as its own', async () => {
