@@ -140,7 +140,7 @@ function createOriginMatcher(trustedOrigins: string[], cors: unknown): (origin: 
       if (typeof entry === 'string' && entry !== 'null' && normalize(entry) === normalize(origin)) {
         return true
       }
-      if (entry instanceof RegExp && entry.test(origin)) {
+      if (entry instanceof RegExp && new RegExp(entry.source, entry.flags.replace(/[gy]/g, '')).test(origin)) {
         return true
       }
       if (typeof entry === 'function') {

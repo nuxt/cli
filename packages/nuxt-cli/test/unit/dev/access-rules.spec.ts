@@ -532,6 +532,21 @@ describe('resolveAccessControl', () => {
     })
   })
 
+  it('should match a global or sticky `RegExp` origin every time', () => {
+    const pattern = /^https:\/\/cms\.example$/g
+    const { isTrustedOrigin } = resolveAccessControl({
+      env: {},
+      cors: {
+        origin: [pattern, /^https:\/\/sticky\.example$/y],
+      },
+    })
+    for (let i = 0; i < 3; i++) {
+      expect(isTrustedOrigin!('https://cms.example')).toBe(true)
+      expect(isTrustedOrigin!('https://sticky.example')).toBe(true)
+    }
+    expect(pattern.lastIndex).toBe(0)
+  })
+
   it('should trust the origins of `devServer.cors` and `trustedOrigins`', () => {
     const { isTrustedOrigin } = resolveAccessControl({
       env: {},
