@@ -936,6 +936,44 @@ describe('dev server access control', () => {
     expect((await serveAsPeer(server, '192.168.1.20')).status).toBe(200)
   })
 
+  it('should not trust this machine until the config loads when the previous run did not', async () => {
+    await mkdir(join(cwd, 'node_modules'))
+    const previous = (await startServer({
+      devServer: {
+        accessControl: { trustLocal: false },
+      },
+    })).server
+    servers.splice(servers.indexOf(previous), 1)
+    previous.shutdown()
+    previous.releaseLock()
+    await previous.close()
+    await previous.listener.close()
+
+    const server = new NuxtDevServer({
+      cwd,
+      dotenv: {},
+      overrides: {},
+      listenOverrides: { hostname: '127.0.0.1', port: 0 },
+    })
+    servers.push(server)
+    let rejectNuxt!: (error: Error) => void
+    loadNuxt.mockImplementation(() => new Promise((_, reject) => {
+      rejectNuxt = reject
+    }))
+    const started = server.init()
+    await vi.waitFor(() => expect(server.listener).toBeDefined())
+
+    expect((await serveAsPeer(server, '127.0.0.1', {
+      headers: { host: 'localhost' },
+    })).status).toBe(403)
+
+    rejectNuxt(new Error('broken config'))
+    await started.catch(() => {})
+    expect((await serveAsPeer(server, '127.0.0.1', {
+      headers: { host: 'localhost' },
+    })).status).toBe(403)
+  })
+
   it('should follow `devServer.accessControl` across config reloads', async () => {
     const { server } = await startServer()
     expect((await serveAsPeer(server, '192.168.1.20')).status).toBe(403)

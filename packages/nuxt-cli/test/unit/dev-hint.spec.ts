@@ -48,6 +48,15 @@ describe('dev server hint', () => {
     expect(loadDevServerHint(cwd)).toEqual({ allowedHosts: true })
   })
 
+  it('should only keep `trustLocal: false`', () => {
+    mkdirSync(join(cwd, 'node_modules'))
+    saveDevServerHint(cwd, { trustLocal: false })
+    expect(loadDevServerHint(cwd)).toEqual({ trustLocal: false })
+
+    saveDevServerHint(cwd, { trustLocal: true } as never)
+    expect(loadDevServerHint(cwd)).toEqual({})
+  })
+
   it('should not write outside an installed `node_modules`', () => {
     saveDevServerHint(cwd, { port: 4000 })
     expect(loadDevServerHint(cwd)).toBeUndefined()

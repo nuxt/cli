@@ -298,6 +298,8 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
   #listenOptions: ListenOptions = {}
   /** Allowed hosts of the previous run's config, for the `Host` check before the config loads. */
   #hintedAllowedHosts?: true | string[]
+  /** Whether the previous run's config refused to trust this machine, which holds until the config loads. */
+  #hintedTrustLocal?: false
   #access: DevAccessGuard
   #openedEagerly = false
   #progress = new DevProgress()
@@ -471,7 +473,11 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
   #configureAccess(options: ListenOptions): void {
     const devServer = this.#currentNuxt?.options.devServer as { accessControl?: unknown, cors?: unknown } | undefined
     this.#access.configure(resolveAccessControl({
-      option: devServer?.accessControl,
+      option: devServer
+        ? devServer.accessControl
+        : this.#hintedTrustLocal === false
+          ? { trustLocal: false }
+          : undefined,
       cors: devServer?.cors,
       public: options.public,
       localHosts: options.hostname
@@ -1064,6 +1070,7 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
 
     const overrides = this.options.listenOverrides || {}
     const hint = loadDevServerHint(this.options.cwd)
+    this.#hintedTrustLocal = hint?.trustLocal
 
     // Without `--https` only `nuxt.config` knows whether https is wanted, and the
     // certificate options that come with it are not in the hint.
@@ -1205,6 +1212,9 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
       https: !!devServer.https,
       baseURL,
       allowedHosts: resolveNuxtAllowedHosts(this.#currentNuxt?.options),
+      trustLocal: (devServer as { accessControl?: { trustLocal?: unknown } }).accessControl?.trustLocal === false
+        ? false
+        : undefined,
     })
   }
 

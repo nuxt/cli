@@ -8,7 +8,8 @@ import { debug } from './logger'
  * The address the last `nuxt dev` run resolved from `nuxt.config` for a given
  * project, so the next run can bind a socket before loading the config, and
  * the `allowedHosts` (`devServer` and `vite.server` combined) that socket
- * accepts until the config loads.
+ * accepts until the config loads. Of `devServer.accessControl`, only what
+ * restricts access is kept: `trustLocal: false`.
  */
 export interface DevServerHint {
   port?: number
@@ -16,6 +17,7 @@ export interface DevServerHint {
   https?: boolean
   baseURL?: string
   allowedHosts?: true | string[]
+  trustLocal?: false
 }
 
 function hintPath(cwd: string): string {
@@ -49,6 +51,9 @@ function sanitizeDevServerHint(value: unknown): DevServerHint {
   }
   else if (Array.isArray(source.allowedHosts)) {
     hint.allowedHosts = source.allowedHosts.filter((host): host is string => typeof host === 'string')
+  }
+  if (source.trustLocal === false) {
+    hint.trustLocal = false
   }
   return hint
 }
