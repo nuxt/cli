@@ -194,7 +194,7 @@ export class DevAccessGuard {
       const crossSite = isCrossSiteRequest(ctx, options)
       if (options.enabled && pathOf(ctx.url) === ACCESS_PATH) {
         const local = options.trustLocal && isLocalRequest(ctx, options)
-        return this.#accessRoute(req, ctx, credentials, { local, crossSite }).catch(error => this.#failed(error))
+        return this.#authorizedAccessRoute(req, ctx, credentials, { local, crossSite }).catch(error => this.#failed(error))
       }
       if (crossSite && !isNavigationRequest(ctx)) {
         return this.#refuse(ctx, 'cross-site', 'Cross-site requests are not allowed.')
@@ -217,23 +217,41 @@ export class DevAccessGuard {
     }
   }
 
+  /** What `authorize` says about a request that is not local: `true`, `false`, or nothing. A thrown error refuses it. */
+  async #authorize(req: IncomingMessage): Promise<boolean | undefined> {
+    const authorize = this.#options.authorize
+    if (!authorize) {
+      return undefined
+    }
+    try {
+      const result = await authorize(req)
+      return typeof result === 'boolean'
+        ? result
+        : undefined
+    }
+    catch (error) {
+      logger.error(`\`devServer.accessControl.authorize\` failed: ${(error as Error)?.message ?? String(error)}`)
+      return false
+    }
+  }
+
+  async #authorizedAccessRoute(req: IncomingMessage, ctx: AccessRequest, credentials: { sessions: string[], token?: string }, info: { local: boolean, crossSite: boolean }): Promise<AccessDecision> {
+    const authorized = info.local
+      ? undefined
+      : await this.#authorize(req)
+    if (authorized === false) {
+      return this.#refuse(ctx, 'denied', 'Access denied.')
+    }
+    return this.#accessRoute(req, ctx, credentials, { ...info, local: info.local || authorized === true })
+  }
+
   async #checkRemote(req: IncomingMessage, ctx: AccessRequest, credentials: { sessions: string[], token?: string }): Promise<AccessDecision> {
-    const options = this.#options
-    if (options.authorize) {
-      let result: boolean | undefined | void
-      try {
-        result = await options.authorize(req)
-      }
-      catch (error) {
-        logger.error(`\`devServer.accessControl.authorize\` failed: ${(error as Error)?.message ?? String(error)}`)
-        result = false
-      }
-      if (result === true) {
-        return ALLOW
-      }
-      if (result === false) {
-        return this.#refuse(ctx, 'denied', 'Access denied.')
-      }
+    const authorized = await this.#authorize(req)
+    if (authorized === true) {
+      return ALLOW
+    }
+    if (authorized === false) {
+      return this.#refuse(ctx, 'denied', 'Access denied.')
     }
     const approval = await this.#approval(ctx, credentials)
     if (approval) {

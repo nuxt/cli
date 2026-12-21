@@ -734,6 +734,40 @@ describe('dev server access control', () => {
     expect(authorize).toHaveBeenCalledTimes(4)
   })
 
+  it('should ask `authorize` before a client can request an access code', async () => {
+    const { server } = await startServer({
+      devServer: {
+        accessControl: {
+          authorize: (req: IncomingMessage) => req.headers['x-allow'] === 'yes'
+            ? true
+            : req.headers['x-allow'] === 'no'
+              ? false
+              : undefined,
+        },
+      },
+    })
+    const lan = { host: '192.168.1.10:3000', origin: 'http://192.168.1.10:3000' }
+
+    const denied = await serveAsPeer(server, '192.168.1.20', {
+      path: ACCESS_PATH,
+      headers: { ...lan, 'x-allow': 'no' },
+      body: 'action=request',
+    })
+    expect(denied.status).toBe(403)
+    expect(denied.headers['x-dev-access']).toBe('denied')
+    expect(notices).toEqual([])
+
+    const allowed = await serveAsPeer(server, '192.168.1.20', {
+      path: ACCESS_PATH,
+      headers: { ...lan, 'x-allow': 'yes' },
+      body: 'action=request',
+    })
+    expect(allowed.status).toBe(303)
+
+    await serveAsPeer(server, '192.168.1.20', { path: ACCESS_PATH, headers: lan, body: 'action=request' })
+    expect(notices).toHaveLength(1)
+  })
+
   it('should treat every client as remote with `trustLocal: false`', async () => {
     const { port } = await startServer({
       devServer: {
