@@ -14,7 +14,7 @@ import { join } from 'pathe'
 import { debug, logger } from '../../utils/logger'
 import { onResponseClose } from '../response-close'
 import { AccessCodes } from './codes'
-import { isLoopbackIP, matchesCIDR, normalizeIP, refuseIPGrant } from './ip'
+import { clientKey, isLoopbackIP, matchesCIDR, normalizeIP, refuseIPGrant } from './ip'
 import { AccessNotices, describeClient, printable } from './notify'
 import { resolveAccessControl } from './options'
 import { accessPage, forbiddenResponse, redirectResponse, securityHeaders, sendResponse, sendSocketResponse } from './page'
@@ -396,7 +396,7 @@ export class DevAccessGuard {
         if (created) {
           codes.delete(created.secret)
         }
-        this.#notifyPaused()
+        this.#notifyPaused(ip)
         return {
           response: accessPage({
             action: ACCESS_PATH,
@@ -435,7 +435,7 @@ export class DevAccessGuard {
       : { status: 'unknown' as const }
     if (result.status === 'wrong') {
       if (result.paused) {
-        this.#notifyPaused()
+        this.#notifyPaused(result.request.ip)
       }
       const left = result.remaining
       if (left > 0) {
@@ -466,7 +466,7 @@ export class DevAccessGuard {
     }
     if (result.status !== 'approved') {
       if (result.status === 'paused') {
-        this.#notifyPaused()
+        this.#notifyPaused(result.request.ip)
       }
       return {
         response: accessPage({
@@ -542,16 +542,26 @@ export class DevAccessGuard {
     }
   }
 
-  #notifyPaused(): void {
-    const until = this.state.codes.pausedUntil()
-    if (until) {
-      const minutes = Math.ceil((until - Date.now()) / 60_000)
-      this.state.notices.notify(
+  #notifyPaused(ip: string): void {
+    const { codes, notices } = this.state
+    const until = codes.pausedUntil(ip)
+    if (!until) {
+      return
+    }
+    const minutes = Math.ceil((until - Date.now()) / 60_000)
+    if (codes.pausedUntil()) {
+      notices.notify(
         'codes-paused',
         `Access codes are paused for ${minutes} minutes: too many wrong codes were typed. Approve clients with \`nuxt approve --ip <address>\` or \`nuxt approve --token\` meanwhile.`,
         { interval: 5 * 60_000, channel: 'codes' },
       )
+      return
     }
+    notices.notify(
+      `codes-paused:${clientKey(ip)}`,
+      `Access codes from ${ip} are paused for ${minutes} minutes: too many wrong codes were typed there. Approve clients with \`nuxt approve --ip <address>\` or \`nuxt approve --token\` meanwhile.`,
+      { interval: 5 * 60_000, channel: 'codes' },
+    )
   }
 
   #notSaved(ip: string, error: unknown, returnTo?: string): AccessDecision {

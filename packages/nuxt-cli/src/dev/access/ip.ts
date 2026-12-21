@@ -93,6 +93,21 @@ export function matchesCIDR(ip: string, range: string): boolean {
   return true
 }
 
+/**
+ * The client an address stands for when counting its attempts: the address
+ * itself for IPv4, its /64 network for IPv6, since a single device can use
+ * any address in it.
+ */
+export function clientKey(value: string): string {
+  const ip = normalizeIP(value)
+  const bytes = ip?.includes(':') && toBytes(ip)
+  if (!bytes) {
+    return ip ?? value
+  }
+  const groups = Array.from({ length: 4 }, (_, i) => ((bytes[i * 2]! << 8) | bytes[i * 2 + 1]!).toString(16))
+  return `${groups.join(':')}::/64`
+}
+
 function toBytes(ip: string | undefined): number[] | undefined {
   if (!ip || !isIP(ip)) {
     return undefined

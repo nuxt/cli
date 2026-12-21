@@ -8,9 +8,9 @@ import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { AccessCodes, CODE_ALPHABET, MAX_FAILURES, MAX_TRIES, normalizeCode } from '../../../src/dev/access/codes'
+import { AccessCodes, CODE_ALPHABET, MAX_CLIENT_FAILURES, MAX_FAILURES, MAX_TRIES, normalizeCode } from '../../../src/dev/access/codes'
 import { isAccessDirPath, isSitePath } from '../../../src/dev/access/guard'
-import { isLoopbackIP, isOwnAddress, isPrivateIP, matchesCIDR, normalizeIP, refuseIPGrant } from '../../../src/dev/access/ip'
+import { clientKey, isLoopbackIP, isOwnAddress, isPrivateIP, matchesCIDR, normalizeIP, refuseIPGrant } from '../../../src/dev/access/ip'
 import { boxed, describeClient, printable, ringTerminal } from '../../../src/dev/access/notify'
 import { resolveAccessControl } from '../../../src/dev/access/options'
 import { accessPage } from '../../../src/dev/access/page'
@@ -100,6 +100,14 @@ describe('ip addresses', () => {
     expect(isLoopbackIP('128.0.0.1')).toBe(false)
     expect(isLoopbackIP('::2')).toBe(false)
     expect(isLoopbackIP(undefined)).toBe(false)
+  })
+
+  it('should count an IPv6 /64 network as one client', () => {
+    expect(clientKey('192.168.1.20')).toBe('192.168.1.20')
+    expect(clientKey('::ffff:192.168.1.20')).toBe('192.168.1.20')
+    expect(clientKey('2001:db8:1:2:a::1')).toBe('2001:db8:1:2::/64')
+    expect(clientKey('2001:db8:1:2:b::9')).toBe('2001:db8:1:2::/64')
+    expect(clientKey('an unknown address')).toBe('an unknown address')
   })
 
   it('should match CIDR ranges', () => {
@@ -684,7 +692,32 @@ describe('access codes', () => {
           : 'AAAA')
       }
     }
-    expect(codes.verify(pending.secret, pending.request.code)).toEqual({ status: 'paused' })
+    expect(codes.verify(pending.secret, pending.request.code)).toMatchObject({ status: 'paused' })
+  })
+
+  it('should pause the codes of a client that typed too many wrong ones, and only that client', () => {
+    const failuresFile = join(dir, 'failures.json')
+    const codes = new AccessCodes({ failuresFile })
+    const wrong = (request: { code: string }) => request.code === 'AAAA'
+      ? 'BBBB'
+      : 'AAAA'
+    const addresses = ['fd00::1', 'fd00::2']
+    const pending = codes.create('fd00::3', 'a')!
+    for (let i = 0; i < MAX_CLIENT_FAILURES / MAX_TRIES; i++) {
+      const created = codes.create(addresses[i % 2]!, 'a')!
+      for (let tries = 0; tries < MAX_TRIES; tries++) {
+        codes.verify(created.secret, wrong(created.request))
+      }
+    }
+
+    expect(codes.create('fd00::4', 'a')).toBeUndefined()
+    expect(codes.verify(pending.secret, pending.request.code)).toMatchObject({ status: 'paused' })
+    expect(new AccessCodes({ failuresFile }).create('fd00::5', 'a')).toBeUndefined()
+    expect(codes.pausedUntil()).toBeUndefined()
+    const other = codes.create('fd01::1', 'a')!
+    expect(codes.verify(other.secret, other.request.code)).toMatchObject({ status: 'approved' })
+    const lan = codes.create('192.168.1.20', 'a')!
+    expect(codes.verify(lan.secret, lan.request.code)).toMatchObject({ status: 'approved' })
   })
 
   it('should normalise what was typed', () => {

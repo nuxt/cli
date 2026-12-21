@@ -5,14 +5,17 @@ import process from 'node:process'
 import { dirname, join } from 'pathe'
 
 import { debug } from '../../utils/logger'
+import { clientKey } from './ip'
 import { hashSecret, randomSecret, safeEqual } from './store'
 
 /** How long an access code is valid. */
 const CODE_TTL_MS = 5 * 60_000
 /** Wrong codes that end a request. */
 export const MAX_TRIES = 5
-/** Wrong codes, across all requests and clients, that pause access codes for an hour. */
-export const MAX_FAILURES = 30
+/** Wrong codes in an hour that pause the access codes of the client that typed them. */
+export const MAX_CLIENT_FAILURES = 10
+/** Wrong codes in an hour, across all clients, that pause every access code. */
+export const MAX_FAILURES = 60
 const FAILURE_WINDOW_MS = 60 * 60_000
 
 /** Letters and digits that cannot be mistaken for one another (no 0/O, 1/I/L). */
@@ -21,6 +24,9 @@ const CODE_LENGTH = 4
 
 const MAX_PENDING = 20
 const MAX_PENDING_PER_IP = 3
+
+/** Wrong codes kept on disk: enough to tell how many each recent client typed. */
+const MAX_STORED_FAILURES = 1000
 
 export interface CodeRequest {
   /** Identifies the request in terminal notices, without revealing its secret. */
@@ -36,20 +42,28 @@ export interface CodeRequest {
 export type VerifyResult
   = | { status: 'approved', request: CodeRequest }
     | { status: 'wrong', remaining: number, paused: boolean, request: CodeRequest }
-    | { status: 'unknown' | 'paused' }
+    | { status: 'unknown' }
+    | { status: 'paused', request: CodeRequest }
+
+interface Failure {
+  time: number
+  /** {@link clientKey} of the address the request was made from. */
+  client: string
+}
 
 /**
  * Access requests from browsers. Each gets a 4-character code, shown in the
  * dev server's terminal only, and a secret the browser keeps: a code is only
- * accepted along with its secret. A request has 5 tries, and 30 wrong codes
- * an hour, whatever the request or client, pause codes altogether.
+ * accepted along with its secret. A request has 5 tries. 10 wrong codes an
+ * hour pause the codes of the client that typed them, and 60 wrong codes an
+ * hour, across all clients, pause every code.
  *
  * Wrong codes are counted in `failuresFile`, so that restarting the dev server
  * does not start the count again.
  */
 export class AccessCodes {
   #requests = new Map<string, CodeRequest>()
-  #failures: number[]
+  #failures: Failure[]
   #failuresFile?: string
 
   constructor(options: { failuresFile?: string } = {}) {
@@ -57,14 +71,27 @@ export class AccessCodes {
     this.#failures = this.#loadFailures()
   }
 
-  /** Until when wrong codes paused access codes, if they did. */
-  pausedUntil(): number | undefined {
+  /**
+   * Until when wrong codes paused the access codes of the client at `ip`, or
+   * every access code without one, if they did.
+   */
+  pausedUntil(ip?: string): number | undefined {
     const now = Date.now()
-    this.#failures = this.#failures.filter(time => time + FAILURE_WINDOW_MS > now)
+    this.#failures = this.#failures.filter(failure => failure.time + FAILURE_WINDOW_MS > now)
+    const ends: number[] = []
     if (this.#failures.length >= MAX_FAILURES) {
-      return this.#failures[0]! + FAILURE_WINDOW_MS
+      ends.push(this.#failures.at(-MAX_FAILURES)!.time + FAILURE_WINDOW_MS)
     }
-    return undefined
+    if (ip !== undefined) {
+      const client = clientKey(ip)
+      const own = this.#failures.filter(failure => failure.client === client)
+      if (own.length >= MAX_CLIENT_FAILURES) {
+        ends.push(own.at(-MAX_CLIENT_FAILURES)!.time + FAILURE_WINDOW_MS)
+      }
+    }
+    return ends.length
+      ? Math.max(...ends)
+      : undefined
   }
 
   /** A new request, or `undefined` when codes are paused or too many requests are pending. */
@@ -76,7 +103,7 @@ export class AccessCodes {
         fromIP++
       }
     }
-    if (this.pausedUntil() || this.#requests.size >= MAX_PENDING || fromIP >= MAX_PENDING_PER_IP) {
+    if (this.pausedUntil(ip) || this.#requests.size >= MAX_PENDING || fromIP >= MAX_PENDING_PER_IP) {
       return undefined
     }
     const secret = randomSecret()
@@ -102,15 +129,18 @@ export class AccessCodes {
     if (!request) {
       return { status: 'unknown' }
     }
-    if (this.pausedUntil()) {
-      return { status: 'paused' }
+    if (this.pausedUntil(request.ip)) {
+      return { status: 'paused', request }
     }
     request.tries++
     if (safeEqual(normalizeCode(code), request.code)) {
       this.#requests.delete(hash)
       return { status: 'approved', request }
     }
-    this.#failures.push(Date.now())
+    this.#failures.push({
+      time: Date.now(),
+      client: clientKey(request.ip),
+    })
     this.#saveFailures()
     if (request.tries >= MAX_TRIES) {
       this.#requests.delete(hash)
@@ -118,7 +148,7 @@ export class AccessCodes {
     return {
       status: 'wrong',
       remaining: MAX_TRIES - request.tries,
-      paused: this.#failures.length === MAX_FAILURES,
+      paused: !!this.pausedUntil(request.ip),
       request,
     }
   }
@@ -136,15 +166,19 @@ export class AccessCodes {
     }
   }
 
-  #loadFailures(): number[] {
+  #loadFailures(): Failure[] {
     if (!this.#failuresFile) {
       return []
     }
     try {
-      const times = JSON.parse(readFileSync(this.#failuresFile, 'utf8'))
+      const entries = JSON.parse(readFileSync(this.#failuresFile, 'utf8'))
       const now = Date.now()
-      return Array.isArray(times)
-        ? times.filter((time): time is number => typeof time === 'number' && time <= now && time + FAILURE_WINDOW_MS > now).sort((a, b) => a - b).slice(-MAX_FAILURES)
+      return Array.isArray(entries)
+        ? entries
+            .filter((entry): entry is Failure => typeof entry?.time === 'number' && typeof entry.client === 'string' && entry.time <= now && entry.time + FAILURE_WINDOW_MS > now)
+            .map(({ time, client }) => ({ time, client }))
+            .sort((a, b) => a.time - b.time)
+            .slice(-MAX_STORED_FAILURES)
         : []
     }
     catch {
@@ -159,7 +193,7 @@ export class AccessCodes {
     const tmp = join(dirname(this.#failuresFile), `.tmp-failures-${process.pid}`)
     try {
       mkdirSync(dirname(this.#failuresFile), { recursive: true })
-      writeFileSync(tmp, JSON.stringify(this.#failures.slice(-MAX_FAILURES)), { mode: 0o600 })
+      writeFileSync(tmp, JSON.stringify(this.#failures.slice(-MAX_STORED_FAILURES)), { mode: 0o600 })
       renameSync(tmp, this.#failuresFile)
     }
     catch (error) {
