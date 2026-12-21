@@ -116,6 +116,17 @@ describe('nuxt approve', () => {
     await expect(readdir(join(cwd, 'server'))).resolves.toEqual([])
   })
 
+  it.skipIf(process.platform === 'win32')('should quote a directory with spaces in the suggested command', async () => {
+    const project = join(cwd, 'my app')
+    await mkdir(join(project, 'server'), { recursive: true })
+    await writeFile(join(project, 'nuxt.config.ts'), 'export default {}\n')
+
+    await expect(runCommand('approve', [
+      join(project, 'server'),
+      '--token',
+    ])).rejects.toThrow(`nuxt approve --cwd '${relative(process.cwd(), project)}' --token`)
+  })
+
   it('should ask for exactly one action', async () => {
     await expect(runCommand('approve', [cwd])).rejects.toThrow('Pass one of')
     await expect(runCommand('approve', [cwd, '--token', '--reset'])).rejects.toThrow('Pass one of')

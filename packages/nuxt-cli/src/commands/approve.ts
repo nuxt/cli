@@ -10,6 +10,7 @@ import { locateProject } from '../dev/preflight'
 import { ActionableError } from '../utils/errors'
 import { logger } from '../utils/logger'
 import { resolveRootDir } from '../utils/paths'
+import { quoteArgument } from '../utils/shell-quote'
 import { rootDirArgs } from './_shared'
 
 export default defineCommand({
@@ -41,7 +42,7 @@ export default defineCommand({
     const cwd = resolveRootDir(ctx.args)
     const ip = ctx.args.ip as string | undefined
     const actions = [
-      ip !== undefined && `--ip ${ip}`,
+      ip !== undefined && `--ip ${quoteArgument(ip, process.platform === 'win32')}`,
       ctx.args.token && '--token',
       ctx.args.list && '--list',
       ctx.args.reset && '--reset',
@@ -54,7 +55,7 @@ export default defineCommand({
       const where = relative(process.cwd(), project.ancestor ?? cwd)
       throw new ActionableError(project.ancestor
         ? `No Nuxt project in \`${cwd}\`. A Nuxt project was found in \`${project.ancestor}\`: run \`nuxt approve ${where
-          ? `--cwd ${where} `
+          ? `--cwd ${quoteArgument(where, process.platform === 'win32')} `
           : ''}${actions[0]}\` to approve clients of its dev server.`
         : `No Nuxt project in \`${cwd}\`. Run \`nuxt approve\` in the project of the dev server, or pass \`--cwd\`.`)
     }
