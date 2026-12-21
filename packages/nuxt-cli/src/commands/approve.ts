@@ -5,9 +5,10 @@ import { defineCommand } from 'citty'
 import { normalizeIP, refuseIPGrant } from '../dev/access/ip'
 import { TOKEN_HEADER } from '../dev/access/request'
 import { accessDir, GRANT_TTL_MS, hashSecret, randomSecret, readGrants, removeGrants, writeGrant } from '../dev/access/store'
+import { locateProject } from '../dev/preflight'
 import { ActionableError } from '../utils/errors'
 import { logger } from '../utils/logger'
-import { resolveRootDir } from '../utils/paths'
+import { relativeTo, resolveRootDir } from '../utils/paths'
 import { rootDirArgs } from './_shared'
 
 export default defineCommand({
@@ -37,6 +38,12 @@ export default defineCommand({
   },
   async run(ctx) {
     const cwd = resolveRootDir(ctx.args)
+    const project = locateProject(cwd)
+    if (!project.isProject) {
+      throw new ActionableError(project.ancestor
+        ? `No Nuxt project in \`${cwd}\`. A Nuxt project was found in \`${project.ancestor}\`: run \`nuxt approve --cwd ${relativeTo(cwd, project.ancestor, { link: false })}\` to approve clients of its dev server.`
+        : `No Nuxt project in \`${cwd}\`. Run \`nuxt approve\` in the project of the dev server, or pass \`--cwd\`.`)
+    }
     const dir = accessDir(cwd)
     const ip = ctx.args.ip as string | undefined
     const actions = [

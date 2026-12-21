@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import process from 'node:process'
 
@@ -13,6 +13,7 @@ let cwd: string
 
 beforeEach(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'nuxt-approve-'))
+  await writeFile(join(cwd, 'nuxt.config.ts'), 'export default {}\n')
 })
 
 afterEach(async () => {
@@ -102,6 +103,16 @@ describe('nuxt approve', () => {
     const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
     await runCommand('approve', [cwd, '--list'])
     expect(info.mock.calls[0]?.[0]).toMatch(/No client is approved/)
+  })
+
+  it('should point to the project above instead of approving clients of no dev server', async () => {
+    await mkdir(join(cwd, 'server'))
+
+    await expect(runCommand('approve', [
+      join(cwd, 'server'),
+      '--token',
+    ])).rejects.toThrow('nuxt approve --cwd ..')
+    await expect(readdir(join(cwd, 'server'))).resolves.toEqual([])
   })
 
   it('should ask for exactly one action', async () => {
