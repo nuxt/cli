@@ -898,6 +898,27 @@ describe('grants', () => {
     expect(await grants.find('ip', '192.168.1.20')).toBeDefined()
   })
 
+  it('should keep the connections of a grant renewed while the directory was read', async () => {
+    await writeGrant(dir, {
+      kind: 'ip',
+      hash: hashSecret('192.168.1.20'),
+      expires: Date.now() + 60_000,
+      ip: '192.168.1.20',
+    })
+    const grants = open()
+    await grants.ready
+    const close = vi.fn()
+    afterRead.run = async () => {
+      await grants.add('ip', '192.168.1.20')
+      grants.track((await grants.find('ip', '192.168.1.20'))!, close)
+    }
+
+    await grants.sync()
+    await grants.sync()
+
+    expect(close).not.toHaveBeenCalled()
+  })
+
   it('should keep a grant written while the directory was read', async () => {
     const grants = open()
     await grants.ready

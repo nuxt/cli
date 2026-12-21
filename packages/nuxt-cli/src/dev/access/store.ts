@@ -237,9 +237,10 @@ export class Grants {
   async #sync(): Promise<void> {
     const grants = await readGrants(this.dir)
     const next = new Map(grants.map(grant => [`${grant.kind}:${grant.hash}`, grant]))
-    // A grant written while the directory was being read is not in the listing.
+    // A grant written while the directory was being read is not in the listing, or is listed as it was before.
     for (const [id, grant] of this.#grants) {
-      const current = !next.has(id) && grant.expires > Date.now() && await readGrant(this.dir, grant.kind, grant.hash)
+      const listed = next.get(id)
+      const current = (!listed || listed.expires < grant.expires) && grant.expires > Date.now() && await readGrant(this.dir, grant.kind, grant.hash)
       if (current) {
         next.set(id, current)
       }
