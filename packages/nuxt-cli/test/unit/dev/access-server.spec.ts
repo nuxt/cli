@@ -718,6 +718,33 @@ describe('dev server access control', () => {
     })).toMatchObject({ status: 403 })
   })
 
+  it('should not let an approved address vouch for the clients a proxy at that address forwards', async () => {
+    const { server } = await startServer({
+      devServer: {
+        accessControl: {
+          trustedIPs: ['172.18.0.3'],
+        },
+      },
+    })
+    await writeGrant(accessDir(cwd), {
+      kind: 'ip',
+      hash: hashSecret('172.18.0.2'),
+      expires: Date.now() + GRANT_TTL_MS,
+      ip: '172.18.0.2',
+    })
+    const host = '192.168.1.10:3000'
+
+    expect(await serveAsPeer(server, '172.18.0.2', {
+      headers: { host },
+    })).toMatchObject({ status: 200 })
+    expect(await serveAsPeer(server, '172.18.0.2', {
+      headers: { host, 'x-forwarded-for': '203.0.113.9' },
+    })).toMatchObject({ status: 403 })
+    expect(await serveAsPeer(server, '172.18.0.3', {
+      headers: { host, 'x-forwarded-for': '203.0.113.9' },
+    })).toMatchObject({ status: 200 })
+  })
+
   it('should let `trustedIPs` through', async () => {
     const { server } = await startServer({
       devServer: {

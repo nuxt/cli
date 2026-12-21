@@ -290,6 +290,10 @@ export class DevAccessGuard {
     if (this.#options.trustedIPs.some(range => matchesCIDR(ip, range))) {
       return true
     }
+    // An approved address may turn out to be a proxy, which then stands for every client behind it.
+    if (isForwardedRequest(ctx)) {
+      return undefined
+    }
     return await grants.find('ip', ip)
   }
 

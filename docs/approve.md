@@ -53,5 +53,5 @@ npx nuxt approve --reset
 ```
 
 ::note
-An approved IP address vouches for everything on that device, including websites open in its browser, so it only applies to requests for an IP address (or a host in `devServer.accessControl.trustedHosts`). Addresses that many clients share cannot be approved: `127.0.0.1` (every proxy and tunnel on your machine), the default gateway of a container, and public addresses. Use `--token` for those.
+An approved IP address vouches for everything on that device, including websites open in its browser, so it only applies to requests for an IP address, a `localhost` name or a host in `devServer.accessControl.trustedHosts`, and not to requests a proxy forwarded from another client. Addresses that many clients share cannot be approved: `127.0.0.1` (every proxy and tunnel on your machine), the default gateway of a container, and public addresses. Use `--token` for those, or list a proxy you trust in `devServer.accessControl.trustedIPs`.
 ::
