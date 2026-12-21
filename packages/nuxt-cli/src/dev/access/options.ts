@@ -123,17 +123,17 @@ export function resolveAccessControl(input: ResolveInput): ResolvedAccessControl
 function createOriginMatcher(trustedOrigins: string[], cors: unknown): (origin: string) => boolean {
   const normalize = (value: string) => value.toLowerCase().replace(/\/+$/, '')
   const listed = new Set(trustedOrigins.map(normalize))
-  const corsOrigin = typeof cors === 'object' && cors
-    ? (cors as { origin?: unknown }).origin
-    : undefined
-  const entries = Array.isArray(corsOrigin)
-    ? corsOrigin
-    : [corsOrigin]
   return (origin) => {
     if (listed.has(normalize(origin))) {
       return true
     }
-    for (const entry of entries) {
+    // Read on every check: the listener adds its own origins once it knows its URLs.
+    const corsOrigin = typeof cors === 'object' && cors
+      ? (cors as { origin?: unknown }).origin
+      : undefined
+    for (const entry of Array.isArray(corsOrigin)
+      ? corsOrigin
+      : [corsOrigin]) {
       if (entry === '*') {
         return true
       }

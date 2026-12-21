@@ -532,6 +532,15 @@ describe('resolveAccessControl', () => {
     })
   })
 
+  it('should follow origins added to `devServer.cors` after it was resolved', () => {
+    const cors = {
+      origin: ['https://cms.example'],
+    }
+    const { isTrustedOrigin } = resolveAccessControl({ env: {}, cors })
+    cors.origin = [...cors.origin, 'http://192.168.1.10:3000']
+    expect(isTrustedOrigin!('http://192.168.1.10:3000')).toBe(true)
+  })
+
   it('should match a global or sticky `RegExp` origin every time', () => {
     const pattern = /^https:\/\/cms\.example$/g
     const { isTrustedOrigin } = resolveAccessControl({
