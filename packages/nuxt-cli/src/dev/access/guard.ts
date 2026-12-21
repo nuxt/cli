@@ -75,6 +75,7 @@ export class DevAccessGuard {
   #notice: (notice: AccessNotice) => void
   #log: (message: string) => void
   #boundAddress?: () => string | undefined
+  #closed = false
 
   constructor(options: DevAccessGuardOptions, resolved: ResolvedAccessControl = resolveAccessControl({})) {
     this.dir = accessDir(options.rootDir)
@@ -99,18 +100,24 @@ export class DevAccessGuard {
 
   /** The grants and codes, read from disk on first use. */
   get state(): AccessState {
-    this.#state ??= {
-      grants: new Grants(this.dir),
-      codes: new AccessCodes({
-        failuresFile: join(this.dir, 'failures.json'),
-      }),
-      notices: new AccessNotices(this.#log),
+    if (!this.#state) {
+      this.#state = {
+        grants: new Grants(this.dir),
+        codes: new AccessCodes({
+          failuresFile: join(this.dir, 'failures.json'),
+        }),
+        notices: new AccessNotices(this.#log),
+      }
+      if (this.#closed) {
+        this.#state.grants.close()
+      }
     }
     return this.#state
   }
 
   /** Stop reading approvals in the background. Requests are still checked. */
   close(): void {
+    this.#closed = true
     this.#state?.grants.close()
   }
 

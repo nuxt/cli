@@ -13,7 +13,7 @@ import { Readable } from 'node:stream'
 import { join } from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { ACCESS_PATH } from '../../../src/dev/access/guard'
+import { ACCESS_PATH, DevAccessGuard } from '../../../src/dev/access/guard'
 import { retireAccessNotices, showAccessNotice } from '../../../src/dev/access/notify'
 import { TOKEN_HEADER } from '../../../src/dev/access/request'
 import { accessDir, GRANT_TTL_MS, hashSecret, removeGrants, writeGrant } from '../../../src/dev/access/store'
@@ -1053,6 +1053,24 @@ describe('dev server WebSocket access control', () => {
     socket.destroy()
 
     expect(await send(port)).toMatchObject({ status: 200 })
+  })
+})
+
+describe('access guard shutdown', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('should not read approvals in the background once closed, even if it had not started', () => {
+    vi.useFakeTimers()
+    const guard = new DevAccessGuard({
+      rootDir: cwd,
+      notice: () => {},
+    })
+    guard.close()
+
+    expect(guard.state.grants).toBeDefined()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 
