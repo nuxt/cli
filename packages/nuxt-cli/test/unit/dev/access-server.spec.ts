@@ -611,6 +611,25 @@ describe('dev server access control', () => {
     })).toMatchObject({ status: 403 })
   })
 
+  it('should not offer to approve the address of a proxy that forwards other clients', async () => {
+    const { server } = await startServer()
+    const proxied = { 'host': '192.168.1.10:3000', 'origin': 'http://192.168.1.10:3000', 'x-forwarded-for': '203.0.113.9' }
+
+    const requested = await serveAsPeer(server, '172.18.0.2', { path: ACCESS_PATH, headers: proxied, body: 'action=request&ip=1' })
+    expect(requested.body).not.toContain('type="checkbox"')
+    const notice = notices.at(-1) as Extract<AccessNotice, { kind: 'code' }>
+    await serveAsPeer(server, '172.18.0.2', { path: ACCESS_PATH, headers: proxied, body: `action=verify&ip=1&secret=${hiddenInput(requested.body, 'secret')}&code=${notice.code}` })
+
+    expect(await serveAsPeer(server, '172.18.0.2', {
+      headers: { host: '192.168.1.10:3000' },
+    })).toMatchObject({ status: 403 })
+    const hint = await serveAsPeer(server, '172.18.0.2', {
+      headers: { 'host': '192.168.1.10:3000', 'x-forwarded-for': '203.0.113.10', 'accept': '*/*' },
+    })
+    expect(hint.body).toContain('nuxt approve --token')
+    expect(hint.body).not.toContain('--ip')
+  })
+
   it('should only approve the address the code was requested from', async () => {
     const { server } = await startServer()
     const lan = { host: '192.168.1.10:3000', origin: 'http://192.168.1.10:3000' }

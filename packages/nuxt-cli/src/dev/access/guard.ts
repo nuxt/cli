@@ -20,7 +20,7 @@ import { resolveAccessControl } from './options'
 import { accessPage, forbiddenResponse, redirectResponse, securityHeaders, sendResponse, sendSocketResponse } from './page'
 import { readCredentials, readForm, stripCredentials, toAccessRequest, TOKEN_HEADER } from './request'
 import { ACCESS_DIR, accessDir, GRANT_TTL_MS, Grants, hashSecret } from './store'
-import { ipApprovalApplies, isCrossSiteRequest, isLocalRequest, isNavigationRequest, isPageRequest, parseHostname } from './trust'
+import { ipApprovalApplies, isCrossSiteRequest, isForwardedRequest, isLocalRequest, isNavigationRequest, isPageRequest, parseHostname } from './trust'
 
 /** The access page, and where its forms post to. */
 export const ACCESS_PATH = '/__dev_access'
@@ -281,7 +281,7 @@ export class DevAccessGuard {
     }
     const client = describeClient(ctx.header('user-agent'))
     const address = printable(ip || ctx.peer || 'an unknown address', 64)
-    const approvable = !!ip && !(await refuseIPGrant(ip))
+    const approvable = !!ip && !isForwardedRequest(ctx) && !(await refuseIPGrant(ip))
     this.state.notices.notify(
       `blocked:${address}`,
       approvable
@@ -365,7 +365,7 @@ export class DevAccessGuard {
     const peer = normalizeIP(ctx.peer)
     const ip = printable(peer || 'an unknown address', 64)
     const approveIP = form.get('ip') === '1'
-    const ipOption = peer && ipApprovalApplies(ctx, this.#options) && !(await refuseIPGrant(peer))
+    const ipOption = peer && !isForwardedRequest(ctx) && ipApprovalApplies(ctx, this.#options) && !(await refuseIPGrant(peer))
       ? peer
       : undefined
 
@@ -473,9 +473,12 @@ export class DevAccessGuard {
     if (approveIP) {
       if (!ipOption) {
         ipRefused = true
-        this.#log(`Not approving the IP address ${ip}: ${peer
-          ? (await refuseIPGrant(peer)) ?? 'it cannot vouch for requests to this host.'
-          : 'it is unknown.'}`)
+        const reason = !peer
+          ? 'it is unknown.'
+          : isForwardedRequest(ctx)
+            ? 'it belongs to a proxy that forwards requests from other clients.'
+            : (await refuseIPGrant(peer)) ?? 'it cannot vouch for requests to this host.'
+        this.#log(`Not approving the IP address ${ip}: ${reason}`)
       }
       else if (ipOption !== result.request.ip) {
         ipRefused = true
