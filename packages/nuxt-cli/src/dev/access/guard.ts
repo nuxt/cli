@@ -14,7 +14,7 @@ import { join } from 'pathe'
 import { debug, logger } from '../../utils/logger'
 import { onResponseClose } from '../response-close'
 import { AccessCodes } from './codes'
-import { matchesCIDR, normalizeIP, refuseIPGrant } from './ip'
+import { isLoopbackIP, matchesCIDR, normalizeIP, refuseIPGrant } from './ip'
 import { AccessNotices, describeClient, printable } from './notify'
 import { resolveAccessControl } from './options'
 import { accessPage, forbiddenResponse, redirectResponse, securityHeaders, sendResponse, sendSocketResponse } from './page'
@@ -34,6 +34,12 @@ interface DevAccessGuardOptions {
   notice: (notice: AccessNotice) => void
   /** Log a line for whoever watches the terminal. */
   log?: (message: string) => void
+  /**
+   * The address the server is bound to. Only this machine can reach a server
+   * bound to a loopback address, so that address is the peer of a request
+   * whose runtime reports none (WebSocket upgrades on Deno before 2.7.13).
+   */
+  boundAddress?: () => string | undefined
 }
 
 interface AccessState {
@@ -68,12 +74,14 @@ export class DevAccessGuard {
   #state?: AccessState
   #notice: (notice: AccessNotice) => void
   #log: (message: string) => void
+  #boundAddress?: () => string | undefined
 
   constructor(options: DevAccessGuardOptions, resolved: ResolvedAccessControl = resolveAccessControl({})) {
     this.dir = accessDir(options.rootDir)
     this.cookieName = `dev_access_${hashSecret(options.rootDir).slice(0, 8)}`
     this.#notice = options.notice
     this.#log = options.log ?? (message => logger.info(message))
+    this.#boundAddress = options.boundAddress
     this.#options = resolved
   }
 
@@ -161,6 +169,12 @@ export class DevAccessGuard {
 
   #decide(req: IncomingMessage): AccessDecision | Promise<AccessDecision> {
     const ctx = toAccessRequest(req)
+    if (!ctx.peer) {
+      const bound = this.#boundAddress?.()
+      if (isLoopbackIP(bound)) {
+        ctx.peer = bound
+      }
+    }
     if (isAccessDirPath(ctx.url)) {
       return {
         response: {

@@ -336,6 +336,7 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
     this.#access = new DevAccessGuard({
       rootDir: options.cwd,
       notice: options.accessNotice ?? showAccessNotice,
+      boundAddress: () => this.#bound?.address.address,
     }, resolveAccessControl({ public: options.listenOverrides?.public, provider }))
 
     this.#announceErrorChannel()

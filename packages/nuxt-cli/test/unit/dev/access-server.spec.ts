@@ -632,6 +632,22 @@ describe('dev server access control', () => {
     expect(await send(port, { headers: REMOTE_BROWSER })).toMatchObject({ status: 403 })
   })
 
+  it('should count a client of a loopback-bound server as local when the runtime reports no peer', async () => {
+    const { server } = await startServer()
+
+    expect(await serveAsPeer(server, undefined as unknown as string, {
+      headers: { host: '127.0.0.1' },
+    })).toMatchObject({ status: 200, body: 'app' })
+  })
+
+  it('should not trust a client without a peer address on a server bound to every interface', async () => {
+    const { server } = await startServer({}, { hostname: '0.0.0.0' })
+
+    expect(await serveAsPeer(server, undefined as unknown as string, {
+      headers: { host: '127.0.0.1' },
+    })).toMatchObject({ status: 403 })
+  })
+
   it('should let `trustedIPs` through', async () => {
     const { server } = await startServer({
       devServer: {
