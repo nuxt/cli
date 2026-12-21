@@ -815,7 +815,7 @@ describe('access page', () => {
       ip: '<b>',
       message: '<script>',
     })
-    expect(page.body).not.toMatch(/<script>|<img|<b>/)
+    expect(page.body).not.toMatch(/<script|<img|<b>/i)
     expect(page.body).toContain('&#34;&#62;&#60;script&#62;')
   })
 
