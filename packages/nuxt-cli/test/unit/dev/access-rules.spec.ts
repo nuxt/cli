@@ -15,7 +15,7 @@ import { boxed, describeClient, printable, ringTerminal } from '../../../src/dev
 import { resolveAccessControl } from '../../../src/dev/access/options'
 import { accessPage } from '../../../src/dev/access/page'
 import { readCredentials, stripCredentials, toAccessRequest, TOKEN_HEADER } from '../../../src/dev/access/request'
-import { Grants, hashSecret, readGrants, removeGrants, safeEqual, writeGrant } from '../../../src/dev/access/store'
+import { GRANT_TTL_MS, Grants, hashSecret, readGrants, removeGrants, safeEqual, writeGrant } from '../../../src/dev/access/store'
 import { ipApprovalApplies, isCrossSiteRequest, isLocalRequest, isNavigationRequest, isPageRequest, parseHostname } from '../../../src/dev/access/trust'
 
 const { afterRead, routeTable } = vi.hoisted(() => ({
@@ -877,6 +877,25 @@ describe('grants', () => {
     expect(closeKept).not.toHaveBeenCalled()
     expect(await grants.find('session', revoked)).toBeUndefined()
     expect(await grants.find('session', kept)).toBeDefined()
+  })
+
+  it('should close the connections of a grant revoked and given again before the next read', async () => {
+    const grants = open()
+    await grants.add('ip', '192.168.1.20')
+    const close = vi.fn()
+    grants.track((await grants.find('ip', '192.168.1.20'))!, close)
+
+    await removeGrants(dir)
+    await writeGrant(dir, {
+      kind: 'ip',
+      hash: hashSecret('192.168.1.20'),
+      expires: Date.now() + GRANT_TTL_MS + 60_000,
+      ip: '192.168.1.20',
+    })
+    await grants.sync()
+
+    expect(close).toHaveBeenCalledOnce()
+    expect(await grants.find('ip', '192.168.1.20')).toBeDefined()
   })
 
   it('should keep a grant written while the directory was read', async () => {

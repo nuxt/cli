@@ -163,13 +163,15 @@ function parseGrant(kind: GrantKind, hash: string, text: string): Grant | undefi
  * The grants of an access directory, cached in memory. A credential missing
  * from the cache is looked up in its file (a token `nuxt approve` just
  * created), and the directory is read again every 2 seconds so that grants
- * removed by `nuxt approve --reset`, or expired, close their connections.
+ * removed by `nuxt approve --reset`, or expired, close their connections. So
+ * do grants replaced since, as when an address is approved again after a reset.
  */
 export class Grants {
   readonly dir: string
   readonly ready: Promise<void>
   #grants = new Map<string, Grant>()
-  #connections = new Map<string, Set<() => void>>()
+  /** The close call of each connection, by grant, with the expiry of the grant it was accepted with. */
+  #connections = new Map<string, Map<() => void, number>>()
   #timer: ReturnType<typeof setInterval>
   #syncing?: Promise<void>
 
@@ -237,16 +239,22 @@ export class Grants {
     const next = new Map(grants.map(grant => [`${grant.kind}:${grant.hash}`, grant]))
     // A grant written while the directory was being read is not in the listing.
     for (const [id, grant] of this.#grants) {
-      if (!next.has(id) && grant.expires > Date.now() && await readGrant(this.dir, grant.kind, grant.hash)) {
-        next.set(id, grant)
+      const current = !next.has(id) && grant.expires > Date.now() && await readGrant(this.dir, grant.kind, grant.hash)
+      if (current) {
+        next.set(id, current)
       }
     }
     this.#grants = next
-    for (const id of [
-      ...this.#connections.keys(),
-    ]) {
-      if (!next.has(id)) {
-        this.#revoke(id)
+    for (const [id, connections] of [...this.#connections]) {
+      const expires = next.get(id)?.expires
+      for (const [close, accepted] of [...connections]) {
+        if (accepted !== expires) {
+          connections.delete(close)
+          this.#close(close)
+        }
+      }
+      if (connections.size === 0 && this.#connections.get(id) === connections) {
+        this.#connections.delete(id)
       }
     }
   }
@@ -256,11 +264,11 @@ export class Grants {
     const id = `${grant.kind}:${grant.hash}`
     let set = this.#connections.get(id)
     if (!set) {
-      set = new Set()
+      set = new Map()
       this.#connections.set(id, set)
     }
     const connections = set
-    connections.add(close)
+    connections.set(close, grant.expires)
     return () => {
       connections.delete(close)
       if (connections.size === 0 && this.#connections.get(id) === connections) {
@@ -273,16 +281,12 @@ export class Grants {
     clearInterval(this.#timer)
   }
 
-  #revoke(id: string): void {
-    const connections = this.#connections.get(id)
-    this.#connections.delete(id)
-    for (const close of connections ?? []) {
-      try {
-        close()
-      }
-      catch {
-        // a connection that cannot be closed is already gone
-      }
+  #close(close: () => void): void {
+    try {
+      close()
+    }
+    catch {
+      // a connection that cannot be closed is already gone
     }
   }
 }
