@@ -67,7 +67,7 @@ export default defineCommand({
       }
       const until = (expires: number) => new Date(expires).toLocaleString()
       const lines = grants
-        .sort((a, b) => a.expires - b.expires)
+        .sort((a, b) => a.expires - b.expires || a.kind.localeCompare(b.kind) || a.hash.localeCompare(b.hash))
         .map(grant => grant.kind === 'ip'
           ? `IP address ${grant.ip}, until ${until(grant.expires)}`
           : `${grant.kind === 'session'
