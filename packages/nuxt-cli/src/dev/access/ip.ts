@@ -153,7 +153,13 @@ let ownAddresses: { addresses: Set<string>, expires: number } | undefined
  */
 export function isOwnAddress(value: string | undefined): boolean {
   const ip = normalizeIP(value)
-  if (!ip || matchesCIDR(ip, 'fe80::/10') || matchesCIDR(ip, '169.254.0.0/16')) {
+  return !!ip && !matchesCIDR(ip, 'fe80::/10') && !matchesCIDR(ip, '169.254.0.0/16') && isInterfaceAddress(ip)
+}
+
+/** Whether `ip` is assigned to a network interface of this machine, link-local or not. */
+function isInterfaceAddress(value: string | undefined): boolean {
+  const ip = normalizeIP(value)
+  if (!ip) {
     return false
   }
   const now = Date.now()
@@ -178,7 +184,7 @@ export async function refuseIPGrant(ip: string): Promise<string | undefined> {
   if (!isIP(ip)) {
     return 'it is not an IP address.'
   }
-  if (isLoopbackIP(ip) || isOwnAddress(ip)) {
+  if (isLoopbackIP(ip) || isInterfaceAddress(ip)) {
     return 'every proxy and tunnel on this machine connects from it.'
   }
   if ((await defaultGateways()).includes(ip)) {

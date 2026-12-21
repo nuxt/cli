@@ -165,6 +165,12 @@ describe('ip addresses', () => {
     expect(isLocalRequest(accessRequest({ peer: '169.254.1.2' }))).toBe(false)
   })
 
+  it('should refuse to approve a link-local address of this machine', async () => {
+    expect(await refuseIPGrant('169.254.1.2')).toMatch(/proxy and tunnel/)
+    expect(await refuseIPGrant('fe80::1234')).toMatch(/proxy and tunnel/)
+    expect(await refuseIPGrant('169.254.9.9')).toBeUndefined()
+  })
+
   it('should count an address of this machine as its own', async () => {
     const address = ownNetworkAddress()
     expect(isOwnAddress('127.0.0.1')).toBe(true)
