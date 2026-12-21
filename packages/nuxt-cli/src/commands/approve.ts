@@ -60,7 +60,9 @@ export default defineCommand({
     }
 
     if (ctx.args.list) {
-      const grants = await readGrants(dir)
+      const grants = await readGrants(dir, { strict: true }).catch((error: NodeJS.ErrnoException) => {
+        throw new ActionableError(`Cannot read the approved clients in \`${dir}\` (${error?.code || error?.message}). Run the command as a user who can read the project.`)
+      })
       if (!grants.length) {
         logger.info('No client is approved. Devices other than this one are asked for an access code shown in the terminal of `nuxt dev`.')
         return

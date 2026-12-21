@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { chmod, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import process from 'node:process'
 
@@ -81,6 +81,27 @@ describe('nuxt approve', () => {
     await runCommand('approve', [cwd, '--reset'])
     expect(success).toHaveBeenCalledWith(expect.stringContaining('Revoked every approved client (2)'))
     expect(await readGrants(accessDir(cwd))).toEqual([])
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('should say when it cannot read the approved clients', async () => {
+    await writeGrant(accessDir(cwd), {
+      kind: 'token',
+      hash: hashSecret('t'),
+      expires: Date.now() + GRANT_TTL_MS,
+    })
+    await chmod(accessDir(cwd), 0o000)
+    try {
+      await expect(runCommand('approve', [cwd, '--list'])).rejects.toThrow('Cannot read the approved clients')
+    }
+    finally {
+      await chmod(accessDir(cwd), 0o700)
+    }
+  })
+
+  it('should list no clients when nothing was ever approved', async () => {
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
+    await runCommand('approve', [cwd, '--list'])
+    expect(info.mock.calls[0]?.[0]).toMatch(/No client is approved/)
   })
 
   it('should ask for exactly one action', async () => {

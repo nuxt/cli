@@ -83,9 +83,19 @@ async function readGrant(dir: string, kind: GrantKind, hash: string): Promise<Gr
     : parseGrant(kind, hash, text)
 }
 
-/** Every valid grant in `dir`. Expired and malformed files are removed. */
-export async function readGrants(dir: string): Promise<Grant[]> {
-  const names = await readdir(dir).catch(() => [] as string[])
+/**
+ * Every valid grant in `dir`. Expired and malformed files are removed. With
+ * `strict`, a directory or grant that cannot be read throws rather than being
+ * skipped.
+ */
+export async function readGrants(dir: string, { strict = false }: { strict?: boolean } = {}): Promise<Grant[]> {
+  const unreadable = <T>(fallback: T) => (error: NodeJS.ErrnoException): T => {
+    if (strict && error?.code !== 'ENOENT') {
+      throw error
+    }
+    return fallback
+  }
+  const names = await readdir(dir).catch(unreadable([] as string[]))
   const grants: Grant[] = []
   await Promise.all(names.map(async (name) => {
     const match = GRANT_FILE_RE.exec(name)
@@ -93,8 +103,8 @@ export async function readGrants(dir: string): Promise<Grant[]> {
       return
     }
     const file = join(dir, name)
-    const read = await stat(file).catch(() => undefined)
-    const text = read && await readFile(file, 'utf8').catch(() => undefined)
+    const read = await stat(file).catch(unreadable(undefined))
+    const text = read && await readFile(file, 'utf8').catch(unreadable(undefined))
     const grant = text && parseGrant(match[1] as GrantKind, match[2]!, text)
     if (grant) {
       grants.push(grant)
