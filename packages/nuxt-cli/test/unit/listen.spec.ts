@@ -401,6 +401,20 @@ describe('listen', () => {
     it.runIf(process.platform === 'linux')('should not warn when bound to another loopback address', async () => {
       expect(await warnsFor('127.0.0.2')).toBe(false)
     })
+
+    it('should say how other devices get in when they have to be approved', async () => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+      const info = vi.spyOn(logger, 'info').mockImplementation(() => {})
+      try {
+        await start({ port: 0, hostname: '0.0.0.0', accessControl: true })
+        expect(warn.mock.calls.some(([message]) => String(message).includes(NETWORK_WARNING))).toBe(false)
+        expect(info.mock.calls.some(([message]) => String(message).includes('Other devices are asked for an access code'))).toBe(true)
+      }
+      finally {
+        warn.mockRestore()
+        info.mockRestore()
+      }
+    })
   })
 
   it('should reject an invalid port before binding', async () => {

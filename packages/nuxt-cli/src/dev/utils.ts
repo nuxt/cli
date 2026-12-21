@@ -8,6 +8,7 @@ import type { Server as HttpServer, IncomingMessage, RequestListener, ServerResp
 import type { Http2SecureServer } from 'node:http2'
 import type { PendingRender } from '../utils/progress-snapshot'
 
+import type { AccessNotice } from './access/notify'
 import type { ResolvedCertificate } from './cert'
 import type { InflightAppRequest } from './compile-timing'
 import type { DevReportSummary } from './error-channel'
@@ -39,6 +40,9 @@ import { debug, logger, writeNotice } from '../utils/logger'
 import { readNitroMajor, supportsHttp2 } from '../utils/nitro'
 import { loadNuxtManifest, resolveNuxtManifest, writeNuxtManifest } from '../utils/nuxt'
 import { getServerBuilderId, resolveServerBuild } from '../utils/server-build'
+import { DevAccessGuard, guardUpgrades } from './access/guard'
+import { showAccessNotice } from './access/notify'
+import { resolveAccessControl, serializeAccessControl } from './access/options'
 import { createConfigWatcher, FileChangeTracker, getLocalLayerDirs } from './config-watcher'
 import { createCliReport, DEFAULT_ERROR_CHANNEL, ERROR_CHANNEL_ENV, handleErrorChannelRequest, isErrorChannelRequest, isLocalPeer, isThreadRunner, openErrorBridge, publishCliProgress, renderErrorPage, resolveChannelPath, summariseReport, useErrorChannel, withErrorChannel } from './error-channel'
 import { sendErrorResponse } from './error-response'
@@ -77,6 +81,7 @@ export type NuxtDevIPCMessage
     | { type: 'nuxt:internal:dev:rendering', pending?: PendingRender, awaiting?: boolean }
     | { type: 'nuxt:internal:dev:report', report: DevReportSummary }
     | { type: 'nuxt:internal:dev:report:clear', id?: string }
+    | { type: 'nuxt:internal:dev:access', notice: AccessNotice }
 
 export interface NuxtDevContext {
   cwd: string
@@ -110,6 +115,8 @@ interface NuxtDevServerOptions {
   handoverFrom?: number
   /** Emit `request` and `routes` events for the interactive dev UI. */
   captureUIEvents?: boolean
+  /** Show access codes on a terminal this process does not own. */
+  accessNotice?: (notice: AccessNotice) => void
 }
 
 /**
@@ -291,6 +298,9 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
   #listenOptions: ListenOptions = {}
   /** Allowed hosts of the previous run's config, for the `Host` check before the config loads. */
   #hintedAllowedHosts?: true | string[]
+  /** `devServer.accessControl` of the previous run's config, for the access check before the config loads. */
+  #hintedAccessControl?: unknown
+  #access: DevAccessGuard
   #openedEagerly = false
   #progress = new DevProgress()
   #warmup = new WarmupGate()
@@ -323,6 +333,10 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
     })
 
     this.#cwd = options.cwd
+    this.#access = new DevAccessGuard({
+      rootDir: options.cwd,
+      notice: options.accessNotice ?? showAccessNotice,
+    }, resolveAccessControl({ public: options.listenOverrides?.public, provider }))
 
     this.#announceErrorChannel()
     this.#progress.onUpdate((snapshot) => {
@@ -330,6 +344,10 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
     })
 
     this.handler = async (req, res) => {
+      const allowed = this.#access.handleRequest(req, res)
+      if (allowed !== true && !await allowed) {
+        return
+      }
       // Internal endpoints answer before Nuxt exists, so they are matched ahead
       // of anything that waits on the first successful load, and they stay out
       // of the request feed.
@@ -421,6 +439,7 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
    */
   #syncAllowedHosts(options: ListenOptions): void {
     this.#listenOptions = options
+    this.#configureAccess(options)
     const configured = this.#currentNuxt
       ? resolveNuxtAllowedHosts(this.#currentNuxt.options)
       : this.#hintedAllowedHosts
@@ -448,6 +467,29 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
         this.#allowedHosts.add(host.toLowerCase())
       }
     }
+  }
+
+  #configureAccess(options: ListenOptions): void {
+    const devServer = this.#currentNuxt?.options.devServer as { accessControl?: unknown, cors?: unknown } | undefined
+    this.#access.configure(resolveAccessControl({
+      option: devServer
+        ? devServer.accessControl
+        : this.#hintedAccessControl,
+      cors: devServer?.cors,
+      public: options.public,
+      localHosts: options.hostname
+        ? [options.hostname]
+        : [],
+      baseURL: options.baseURL,
+      provider,
+    }))
+  }
+
+  async #bind(options: ListenOptions): Promise<BoundServer> {
+    this.#configureAccess(options)
+    const bound = await bindListener(this.handler, options)
+    guardUpgrades(bound.server, (req, socket) => this.#access.handleUpgrade(req, socket))
+    return bound
   }
 
   async #serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -724,6 +766,7 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
     this.#closed = true
     this.loadDebounced.cancel()
     this.closeWatchers()
+    this.#access.close()
     this.#closeErrorBridge?.()
     this.#closeErrorBridge = undefined
     this.#unsubscribeCompileTiming?.()
@@ -1046,8 +1089,9 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
       tunnel: false,
     }
 
+    this.#hintedAccessControl = hint?.accessControl
     try {
-      this.#bound = await bindListener(this.handler, listenOptions)
+      this.#bound = await this.#bind(listenOptions)
     }
     catch (error) {
       // An explicit port is the user's instruction, so its failure is a real
@@ -1092,10 +1136,12 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
       this.#openedEagerly = false
     }
 
-    this.#bound ??= await bindListener(this.handler, listenOptions)
+    this.#bound ??= await this.#bind(listenOptions)
+    this.#configureAccess(listenOptions)
     this.listener = await createListener(this.#bound, {
       ...listenOptions,
       open: listenOptions.open && !this.#openedEagerly,
+      accessControl: this.#access.enabled,
     })
     this.#syncAllowedHosts(listenOptions)
     this.emit('listening', {
@@ -1163,6 +1209,7 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
       https: !!devServer.https,
       baseURL,
       allowedHosts: resolveNuxtAllowedHosts(this.#currentNuxt?.options),
+      accessControl: serializeAccessControl((devServer as { accessControl?: unknown }).accessControl),
     })
   }
 

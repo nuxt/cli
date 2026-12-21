@@ -55,6 +55,7 @@ function request(url: string, accept = 'text/html') {
   return {
     url,
     headers: { accept },
+    socket: { remoteAddress: '127.0.0.1' },
   } as unknown as IncomingMessage
 }
 

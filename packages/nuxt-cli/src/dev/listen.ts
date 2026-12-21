@@ -52,6 +52,8 @@ export interface ListenOptions {
    * @default true
    */
   http2?: boolean
+  /** Whether clients other than this machine have to be approved, for the startup notice. */
+  accessControl?: boolean
 }
 
 export interface ListenURL {
@@ -442,7 +444,10 @@ export async function createListener(bound: BoundServer, options: ListenOptions 
       console.log(`${qr ? '' : '\n'}${lines.join('\n')}\n`)
     }
 
-    if (announce && !isLoopbackAddress(address.address)) {
+    if (announce && options.accessControl && (!isLoopbackAddress(address.address) || options.tunnel)) {
+      logger.info('Other devices are asked for an access code shown in this terminal. Run `nuxt approve --help` for other ways to let them in.')
+    }
+    else if (announce && !isLoopbackAddress(address.address)) {
       logger.warn('The dev server is reachable from the network without authentication: anyone who can connect can read the app, build errors and source code.')
     }
 

@@ -5,12 +5,18 @@ import process from 'node:process'
 
 import { afterAll, expect, it, vi } from 'vitest'
 
-const { progressListeners } = vi.hoisted(() => ({
+const { progressListeners, serverOptions } = vi.hoisted(() => ({
   progressListeners: [] as Array<(snapshot: Partial<ProgressSnapshot>) => void>,
+  serverOptions: [] as Array<Record<string, any>>,
 }))
 
 vi.mock('../../../src/dev/utils', () => ({
   NuxtDevServer: class extends EventEmitter {
+    constructor(options: Record<string, any>) {
+      super()
+      serverOptions.push(options)
+    }
+
     listener = {
       url: 'http://127.0.0.1:3000',
       close: () => Promise.resolve(),
@@ -87,4 +93,25 @@ it('should tell the parent about a render in flight without the panel', async ()
     pending: { label: 'GET /', startedAt: 0 },
     awaiting: true,
   })
+})
+
+it('should send access codes to the parent, which owns the terminal', async () => {
+  await initialize({
+    cwd: process.cwd(),
+    args: {},
+  } as never)
+  send.mockClear()
+
+  const notice = {
+    kind: 'code',
+    id: 'a',
+    ip: '192.168.1.20',
+    label: 'Safari, iPhone',
+    code: 'K7FQ',
+    expires: Date.now() + 60_000,
+    ring: true,
+  }
+  serverOptions.at(-1)!.accessNotice(notice)
+
+  expect(send).toHaveBeenCalledWith({ type: 'nuxt:internal:dev:access', notice })
 })

@@ -1,0 +1,110 @@
+import process from 'node:process'
+
+import { defineCommand } from 'citty'
+
+import { normalizeIP, refuseIPGrant } from '../dev/access/ip'
+import { TOKEN_HEADER } from '../dev/access/request'
+import { accessDir, GRANT_TTL_MS, hashSecret, randomSecret, readGrants, removeGrants, writeGrant } from '../dev/access/store'
+import { ActionableError } from '../utils/errors'
+import { logger } from '../utils/logger'
+import { resolveRootDir } from '../utils/paths'
+import { rootDirArgs } from './_shared'
+
+export default defineCommand({
+  meta: {
+    name: 'approve',
+    description: 'Let other devices reach the Nuxt dev server',
+  },
+  args: {
+    ...rootDirArgs,
+    ip: {
+      type: 'string',
+      description: 'Approve every request from an IP address of your network',
+      valueHint: 'address',
+    },
+    token: {
+      type: 'boolean',
+      description: `Create a token for a client without a browser, to send in the \`${TOKEN_HEADER}\` header`,
+    },
+    list: {
+      type: 'boolean',
+      description: 'List the approved clients',
+    },
+    reset: {
+      type: 'boolean',
+      description: 'Revoke every approved client and close their connections',
+    },
+  },
+  async run(ctx) {
+    const cwd = resolveRootDir(ctx.args)
+    const dir = accessDir(cwd)
+    const ip = ctx.args.ip as string | undefined
+    const actions = [
+      ip !== undefined,
+      !!ctx.args.token,
+      !!ctx.args.list,
+      !!ctx.args.reset,
+    ].filter(Boolean).length
+    if (actions !== 1) {
+      throw new ActionableError('Pass one of `--ip <address>`, `--token`, `--list` or `--reset`.')
+    }
+
+    if (ctx.args.reset) {
+      const count = await removeGrants(dir).catch((error: NodeJS.ErrnoException) => {
+        throw new ActionableError(`Cannot revoke the approved clients in \`${dir}\` (${error?.code || error?.message}). Run the command as a user who can write to the project.`)
+      })
+      logger.success(count
+        ? `Revoked every approved client (${count}). Their open connections close within a few seconds.`
+        : 'No client was approved.')
+      return
+    }
+
+    if (ctx.args.list) {
+      const grants = await readGrants(dir)
+      if (!grants.length) {
+        logger.info('No client is approved. Devices other than this one are asked for an access code shown in the terminal of `nuxt dev`.')
+        return
+      }
+      const until = (expires: number) => new Date(expires).toLocaleString()
+      const lines = grants
+        .sort((a, b) => a.expires - b.expires)
+        .map(grant => grant.kind === 'ip'
+          ? `IP address ${grant.ip}, until ${until(grant.expires)}`
+          : `${grant.kind === 'session'
+            ? 'Browser'
+            : 'Token'} ${grant.hash.slice(0, 8)}, until ${until(grant.expires)}`)
+      logger.info(`Approved clients:\n${lines.join('\n')}\n\nRevoke them all with \`nuxt approve --reset\`.`)
+      return
+    }
+
+    const expires = Date.now() + GRANT_TTL_MS
+    if (ip !== undefined) {
+      const address = normalizeIP(ip)
+      if (!address) {
+        throw new ActionableError(`\`${ip}\` is not an IP address.`)
+      }
+      const refused = await refuseIPGrant(address)
+      if (refused) {
+        throw new ActionableError(`Cannot approve ${address}: ${refused}\nUse \`nuxt approve --token\` instead, or list it in \`devServer.accessControl.trustedIPs\` if no other client can connect from it.`)
+      }
+      await writeGrant(dir, {
+        kind: 'ip',
+        hash: hashSecret(address),
+        expires,
+        ip: address,
+      })
+      logger.success(`Approved ${address} for 24 hours.`)
+      return
+    }
+
+    const token = randomSecret()
+    await writeGrant(dir, {
+      kind: 'token',
+      hash: hashSecret(token),
+      expires,
+    })
+    // Only the token goes to stdout, so `$(nuxt approve --token)` captures it alone.
+    process.stderr.write(`Created a token, valid for 24 hours. Send it in the \`${TOKEN_HEADER}\` header. It is not shown again:\n`)
+    process.stdout.write(`${token}\n`)
+  },
+})

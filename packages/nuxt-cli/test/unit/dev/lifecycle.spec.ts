@@ -161,6 +161,7 @@ async function serveLocally(server: InstanceType<typeof NuxtDevServer>, path: st
     method: 'GET',
     headers: { accept: 'text/html', host: '127.0.0.1' },
     rawHeaders: [],
+    socket: { remoteAddress: '127.0.0.1' },
   } as any
   await server.handler(req, res)
   await closed
@@ -215,6 +216,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   for (const server of servers.splice(0)) {
     server.closeWatchers()
     server.releaseLock()
@@ -540,6 +542,7 @@ describe('dev server failures', () => {
   })
 
   it('should keep the error history out of the failure page served to another machine', async () => {
+    vi.stubEnv('NUXT_DEV_ACCESS_CONTROL', 'false')
     const server = createServer()
     await server.init()
 
@@ -819,6 +822,10 @@ describe('dev server restart', () => {
 })
 
 describe('dev server host check', () => {
+  beforeEach(() => {
+    vi.stubEnv('NUXT_DEV_ACCESS_CONTROL', 'false')
+  })
+
   function createNuxtWithHosts(allowedHosts: unknown) {
     return createNuxt({
       vite: {

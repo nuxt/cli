@@ -22,6 +22,7 @@ function createIncomingMessage(accept?: string, url = '/'): IncomingMessage {
       ? { accept }
       : {},
     rawHeaders: [],
+    socket: { remoteAddress: '127.0.0.1' },
   } as unknown as IncomingMessage
 }
 

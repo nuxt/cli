@@ -25,6 +25,7 @@ async function resolveAllowedHosts(args: string[]): Promise<string[] | true | un
 
 async function startWithAllowedHosts(allowedHosts: string[] | true): Promise<{ port: number, close: () => Promise<void> }> {
   await writeFile(join(configFixtureDir, 'nuxt.config.ts'), `export default ${JSON.stringify({
+    devServer: { accessControl: false },
     vite: {
       server: { allowedHosts },
     },

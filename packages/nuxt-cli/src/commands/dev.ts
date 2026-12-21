@@ -15,6 +15,7 @@ import { defineCommand } from 'citty'
 import { isBun, isTest } from 'std-env'
 import { satisfies } from 'verkit'
 
+import { dismissAccessNotices, showAccessNotice } from '../dev/access/notify'
 import { closeInspector, openInspector, resolveInspectOptions } from '../dev/inspect'
 import { isReusePortSupported, parsePort } from '../dev/listen'
 import { ForkPool } from '../dev/pool'
@@ -122,7 +123,7 @@ const command = defineCommand({
     },
     'public': {
       type: 'boolean',
-      description: 'Listen on all network interfaces and allow any host to connect',
+      description: 'Listen on all network interfaces and let any host and any client connect, without access control',
     },
     'publicURL': {
       type: 'string',
@@ -359,6 +360,7 @@ const command = defineCommand({
     // Whatever is serving the app right now: this process, then each fork in turn.
     let closeCurrent = close
     let currentPid = process.pid
+    let forks = 0
 
     // A hard restart can be asked for from several places at once (the config
     // watcher, the `r` shortcut, and the fork that is currently serving), and two
@@ -412,6 +414,7 @@ const command = defineCommand({
 
       let serving = false
       let fork: ActiveFork | undefined
+      const noticeSource = String(++forks)
       try {
         fork = await pool.getFork(context, {
           listenOverrides: handover
@@ -444,6 +447,9 @@ const command = defineCommand({
             }
             else if (message.type === 'nuxt:internal:dev:rendering') {
               devUI.setRendering(message.pending, message.awaiting)
+            }
+            else if (message.type === 'nuxt:internal:dev:access') {
+              showAccessNotice(message.notice, noticeSource)
             }
             else if (message.type === 'nuxt:internal:dev:ready' || message.type === 'nuxt:internal:dev:loading:error') {
               serving = true
@@ -493,6 +499,7 @@ const command = defineCommand({
       serving = true
       devUI.setStatus('ready')
       fork.promote()
+      dismissAccessNotices(noticeSource)
       const closePrevious = handover ? closeCurrent : undefined
       closeCurrent = fork.close
       currentPid = fork.pid ?? currentPid

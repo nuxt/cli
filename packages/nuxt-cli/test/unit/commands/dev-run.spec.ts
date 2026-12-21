@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const {
   close,
   createFork,
+  dismissAccessNotices,
+  showAccessNotice,
   getFork,
   initialize,
   onFileChange,
@@ -22,6 +24,8 @@ const {
 } = vi.hoisted(() => ({
   close: vi.fn(() => Promise.resolve()),
   createFork: vi.fn(),
+  dismissAccessNotices: vi.fn(),
+  showAccessNotice: vi.fn(),
   getFork: vi.fn(),
   initialize: vi.fn(),
   isReusePortSupported: vi.fn(() => Promise.resolve(true)),
@@ -43,6 +47,7 @@ vi.mock('../../../src/dev/listen', async importOriginal => ({
   isReusePortSupported,
 }))
 vi.mock('../../../src/dev/preflight', () => ({ preflight }))
+vi.mock('../../../src/dev/access/notify', () => ({ dismissAccessNotices, showAccessNotice }))
 vi.mock('../../../src/dev/shortcuts', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/dev/shortcuts')>(),
   setupShortcuts,
@@ -270,6 +275,33 @@ describe('dev command fork pool', () => {
 
     expect(getFork).toHaveBeenCalledTimes(1)
     expect(close).toHaveBeenCalledTimes(1)
+  })
+
+  it('should show the access codes of a fork, and withdraw those of the server it replaced', async () => {
+    const notice = {
+      kind: 'code',
+      id: 'a',
+      ip: '192.168.1.20',
+      label: 'Safari, iPhone',
+      code: 'K7FQ',
+      expires: Date.now() + 60_000,
+      ring: true,
+    }
+    getFork.mockImplementation((_context: unknown, options: { onMessage: (message: unknown) => void }) => {
+      options.onMessage({ type: 'nuxt:internal:dev:access', notice })
+      return Promise.resolve({
+        pid: 999,
+        serving: Promise.resolve(),
+        promote: vi.fn(),
+        close: vi.fn(() => Promise.resolve()),
+      })
+    })
+    await runDev(['--fork'])
+
+    await onRestart.mock.calls[0]![0]({ type: 'shortcut' })
+
+    expect(showAccessNotice).toHaveBeenCalledWith(notice, '1')
+    expect(dismissAccessNotices).toHaveBeenCalledWith('1')
   })
 
   it('should keep the current server when the incoming fork cannot serve', async () => {

@@ -749,6 +749,7 @@ describe('the CLI-owned error channel', () => {
   })
 
   it('should stream the channel to a peer on another machine', async () => {
+    vi.stubEnv('NUXT_DEV_ACCESS_CONTROL', 'false')
     const server = createServer()
     const { res, statusOf, chunks } = createResponse()
     const remote = Object.assign(request(`${DEFAULT_ERROR_CHANNEL}/events?path=/`), {
@@ -762,6 +763,7 @@ describe('the CLI-owned error channel', () => {
   })
 
   it('should refuse open-in-editor to a peer on another machine', async () => {
+    vi.stubEnv('NUXT_DEV_ACCESS_CONTROL', 'false')
     const server = createServer()
     const { res, statusOf } = createResponse()
     const remote = Object.assign(openRequest({}), {
@@ -774,6 +776,7 @@ describe('the CLI-owned error channel', () => {
   })
 
   it('should keep another request\'s report away from a peer on another machine', async () => {
+    vi.stubEnv('NUXT_DEV_ACCESS_CONTROL', 'false')
     const server = createServer()
     const report = await createCliReport(new Error('boom from a page'), {
       cwd: process.cwd(),
@@ -799,6 +802,7 @@ describe('the CLI-owned error channel', () => {
   })
 
   it('should not let a peer on another machine enumerate its way to a report', async () => {
+    vi.stubEnv('NUXT_DEV_ACCESS_CONTROL', 'false')
     const server = createServer()
     const report = await createCliReport(new Error('boom from a page'), {
       cwd: process.cwd(),
@@ -831,6 +835,7 @@ describe('the CLI-owned error channel', () => {
   })
 
   it('should serve a report to the peer whose request raised it', async () => {
+    vi.stubEnv('NUXT_DEV_ACCESS_CONTROL', 'false')
     const server = createServer()
     const report = await createCliReport(new Error('boom from a page'), {
       cwd: process.cwd(),
