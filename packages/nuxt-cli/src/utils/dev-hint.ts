@@ -1,10 +1,6 @@
-import type { SerializedAccessControl } from '../dev/access/options'
-
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 import { dirname, join } from 'pathe'
-
-import { serializeAccessControl } from '../dev/access/options'
 
 import { debug } from './logger'
 
@@ -12,7 +8,7 @@ import { debug } from './logger'
  * The address the last `nuxt dev` run resolved from `nuxt.config` for a given
  * project, so the next run can bind a socket before loading the config, and
  * the `allowedHosts` (`devServer` and `vite.server` combined) that socket
- * accepts until the config loads, as well as who besides this machine it lets in.
+ * accepts until the config loads.
  */
 export interface DevServerHint {
   port?: number
@@ -20,7 +16,6 @@ export interface DevServerHint {
   https?: boolean
   baseURL?: string
   allowedHosts?: true | string[]
-  accessControl?: SerializedAccessControl
 }
 
 function hintPath(cwd: string): string {
@@ -54,10 +49,6 @@ function sanitizeDevServerHint(value: unknown): DevServerHint {
   }
   else if (Array.isArray(source.allowedHosts)) {
     hint.allowedHosts = source.allowedHosts.filter((host): host is string => typeof host === 'string')
-  }
-  const accessControl = serializeAccessControl(source.accessControl)
-  if (accessControl !== undefined) {
-    hint.accessControl = accessControl
   }
   return hint
 }

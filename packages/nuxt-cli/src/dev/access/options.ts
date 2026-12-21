@@ -115,30 +115,6 @@ export function resolveAccessControl(input: ResolveInput): ResolvedAccessControl
   }
 }
 
-/** What of `devServer.accessControl` can be written down, for the next run to use before its config loads. */
-export type SerializedAccessControl = false | Pick<DevAccessControlOptions, 'trustedHosts' | 'trustedIPs' | 'trustedOrigins' | 'trustLocal'>
-
-export function serializeAccessControl(option: unknown): SerializedAccessControl | undefined {
-  if (option === false) {
-    return false
-  }
-  if (typeof option !== 'object' || !option) {
-    return undefined
-  }
-  const source = option as Record<string, unknown>
-  const serialized: Exclude<SerializedAccessControl, false> = {}
-  for (const key of ['trustedHosts', 'trustedIPs', 'trustedOrigins'] as const) {
-    const value = source[key]
-    if (Array.isArray(value)) {
-      serialized[key] = value.filter((entry): entry is string => typeof entry === 'string')
-    }
-  }
-  if (source.trustLocal === false) {
-    serialized.trustLocal = false
-  }
-  return serialized
-}
-
 /**
  * Whether an origin may send cross-site requests: listed in `trustedOrigins`,
  * or allowed by `devServer.cors.origin` (`*`, a string, a `RegExp`, a list of

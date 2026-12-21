@@ -12,7 +12,7 @@ import { AccessCodes, CODE_ALPHABET, MAX_FAILURES, MAX_TRIES, normalizeCode } fr
 import { isAccessDirPath, isSitePath } from '../../../src/dev/access/guard'
 import { isLoopbackIP, isOwnAddress, isPrivateIP, matchesCIDR, normalizeIP, refuseIPGrant } from '../../../src/dev/access/ip'
 import { boxed, describeClient, printable, ringTerminal } from '../../../src/dev/access/notify'
-import { resolveAccessControl, serializeAccessControl } from '../../../src/dev/access/options'
+import { resolveAccessControl } from '../../../src/dev/access/options'
 import { accessPage } from '../../../src/dev/access/page'
 import { readCredentials, stripCredentials, toAccessRequest, TOKEN_HEADER } from '../../../src/dev/access/request'
 import { Grants, hashSecret, readGrants, removeGrants, safeEqual, writeGrant } from '../../../src/dev/access/store'
@@ -525,19 +525,6 @@ describe('resolveAccessControl', () => {
       env: {},
       cors: { origin: 'null' },
     }).isTrustedOrigin!('null')).toBe(false)
-  })
-
-  it('should only write down what can be serialised', () => {
-    expect(serializeAccessControl(false)).toBe(false)
-    expect(serializeAccessControl(undefined)).toBeUndefined()
-    expect(serializeAccessControl({
-      trustedHosts: ['a.test', 1],
-      trustLocal: false,
-      authorize: () => true,
-    })).toEqual({
-      trustedHosts: ['a.test'],
-      trustLocal: false,
-    })
   })
 })
 

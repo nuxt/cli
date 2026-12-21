@@ -798,7 +798,7 @@ describe('dev server access control', () => {
     expect(local.status).toBe(503)
   })
 
-  it('should follow the access control of the previous run before the config loads', async () => {
+  it('should require approval until the config loads, whatever the previous run allowed', async () => {
     await mkdir(join(cwd, 'node_modules'))
     const previous = (await startServer({
       devServer: { accessControl: false },
@@ -823,11 +823,14 @@ describe('dev server access control', () => {
     const started = server.init()
     await vi.waitFor(() => expect(server.listener).toBeDefined())
 
-    expect((await serveAsPeer(server, '192.168.1.20')).status).toBe(503)
-
-    resolveNuxt(createNuxt())
-    await started
     expect((await serveAsPeer(server, '192.168.1.20')).status).toBe(403)
+    expect((await serveAsPeer(server, '127.0.0.1')).status).toBe(503)
+
+    resolveNuxt(createNuxt({
+      devServer: { accessControl: false },
+    }))
+    await started
+    expect((await serveAsPeer(server, '192.168.1.20')).status).toBe(200)
   })
 
   it('should follow `devServer.accessControl` across config reloads', async () => {

@@ -42,7 +42,7 @@ import { loadNuxtManifest, resolveNuxtManifest, writeNuxtManifest } from '../uti
 import { getServerBuilderId, resolveServerBuild } from '../utils/server-build'
 import { DevAccessGuard, guardUpgrades } from './access/guard'
 import { showAccessNotice } from './access/notify'
-import { resolveAccessControl, serializeAccessControl } from './access/options'
+import { resolveAccessControl } from './access/options'
 import { createConfigWatcher, FileChangeTracker, getLocalLayerDirs } from './config-watcher'
 import { createCliReport, DEFAULT_ERROR_CHANNEL, ERROR_CHANNEL_ENV, handleErrorChannelRequest, isErrorChannelRequest, isLocalPeer, isThreadRunner, openErrorBridge, publishCliProgress, renderErrorPage, resolveChannelPath, summariseReport, useErrorChannel, withErrorChannel } from './error-channel'
 import { sendErrorResponse } from './error-response'
@@ -298,8 +298,6 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
   #listenOptions: ListenOptions = {}
   /** Allowed hosts of the previous run's config, for the `Host` check before the config loads. */
   #hintedAllowedHosts?: true | string[]
-  /** `devServer.accessControl` of the previous run's config, for the access check before the config loads. */
-  #hintedAccessControl?: unknown
   #access: DevAccessGuard
   #openedEagerly = false
   #progress = new DevProgress()
@@ -473,9 +471,7 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
   #configureAccess(options: ListenOptions): void {
     const devServer = this.#currentNuxt?.options.devServer as { accessControl?: unknown, cors?: unknown } | undefined
     this.#access.configure(resolveAccessControl({
-      option: devServer
-        ? devServer.accessControl
-        : this.#hintedAccessControl,
+      option: devServer?.accessControl,
       cors: devServer?.cors,
       public: options.public,
       localHosts: options.hostname
@@ -1090,7 +1086,6 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
       tunnel: false,
     }
 
-    this.#hintedAccessControl = hint?.accessControl
     try {
       this.#bound = await this.#bind(listenOptions)
     }
@@ -1210,7 +1205,6 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
       https: !!devServer.https,
       baseURL,
       allowedHosts: resolveNuxtAllowedHosts(this.#currentNuxt?.options),
-      accessControl: serializeAccessControl((devServer as { accessControl?: unknown }).accessControl),
     })
   }
 
