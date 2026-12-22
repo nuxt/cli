@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accessDir, GRANT_TTL_MS, hashSecret, readGrants, writeGrant } from '../../../src/dev/access/store'
 import { runCommand } from '../../../src/run'
 import { logger } from '../../../src/utils/logger'
+import { quoteArgument } from '../../../src/utils/shell-quote'
 
 let cwd: string
 
@@ -112,7 +113,7 @@ describe('nuxt approve', () => {
       join(cwd, 'server'),
       '--ip',
       '192.168.1.20',
-    ])).rejects.toThrow(`nuxt approve --cwd ${relative(process.cwd(), cwd)} --ip 192.168.1.20`)
+    ])).rejects.toThrow(`nuxt approve --cwd ${quoteArgument(relative(process.cwd(), cwd), process.platform === 'win32')} --ip 192.168.1.20`)
     await expect(readdir(join(cwd, 'server'))).resolves.toEqual([])
   })
 
@@ -124,7 +125,8 @@ describe('nuxt approve', () => {
     await expect(runCommand('approve', [
       join(project, 'server'),
       '--token',
-    ])).rejects.toThrow(`nuxt approve --cwd '${relative(process.cwd(), project)}' --token`)
+    ])).rejects.toThrow(`nuxt approve --cwd ${quoteArgument(relative(process.cwd(), project), false)} --token`)
+    expect(quoteArgument(relative(process.cwd(), project), false)).toMatch(/^'.*my app'$/)
   })
 
   it('should ask for exactly one action', async () => {
