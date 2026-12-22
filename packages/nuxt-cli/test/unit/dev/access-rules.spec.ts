@@ -684,6 +684,27 @@ describe('access codes', () => {
     expect(codes.create('fd00::4', 'a')).toBeUndefined()
   })
 
+  it('should count the wrong codes of another process serving at the same time', () => {
+    const failuresFile = join(dir, 'failures.json')
+    const outgoing = new AccessCodes({ failuresFile })
+    const incoming = new AccessCodes({ failuresFile })
+    const wrong = (request: { code: string }) => request.code === 'AAAA'
+      ? 'BBBB'
+      : 'AAAA'
+    const first = outgoing.create('192.168.1.20', 'a')!
+    const second = incoming.create('192.168.1.20', 'a')!
+    for (let i = 0; i < MAX_TRIES; i++) {
+      outgoing.verify(first.secret, wrong(first.request))
+    }
+    for (let i = 0; i < MAX_CLIENT_FAILURES - MAX_TRIES; i++) {
+      incoming.verify(second.secret, wrong(second.request))
+    }
+
+    expect(incoming.pausedUntil('192.168.1.20')).toBeGreaterThan(Date.now())
+    expect(outgoing.create('192.168.1.20', 'a')).toBeUndefined()
+    expect(new AccessCodes({ failuresFile }).pausedUntil('192.168.1.20')).toBeGreaterThan(Date.now())
+  })
+
   it('should end a request once its client is paused, whatever tries it has left', () => {
     const codes = new AccessCodes()
     const wrong = (request: { code: string }) => request.code === 'AAAA'

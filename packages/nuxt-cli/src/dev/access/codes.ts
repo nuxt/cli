@@ -46,6 +46,8 @@ export type VerifyResult
     | { status: 'paused', request: CodeRequest }
 
 interface Failure {
+  /** Tells failures apart when several processes record them in one file. */
+  id: string
   time: number
   /** {@link clientKey} of the address the request was made from. */
   client: string
@@ -59,7 +61,8 @@ interface Failure {
  * hour, across all clients, pause every code.
  *
  * Wrong codes are counted in `failuresFile`, so that restarting the dev server
- * does not start the count again.
+ * does not start the count again, and processes serving at the same time
+ * during a handover count each other's.
  */
 export class AccessCodes {
   #requests = new Map<string, CodeRequest>()
@@ -97,6 +100,7 @@ export class AccessCodes {
   /** A new request, or `undefined` when codes are paused or too many requests are pending. */
   create(ip: string, label: string): { secret: string, request: CodeRequest } | undefined {
     this.#prune()
+    this.#mergeFailures()
     const client = clientKey(ip)
     let fromIP = 0
     for (const request of this.#requests.values()) {
@@ -125,6 +129,7 @@ export class AccessCodes {
   /** Check a code typed for the request of `secret`. The try is counted before comparing. */
   verify(secret: string, code: string): VerifyResult {
     this.#prune()
+    this.#mergeFailures()
     const hash = hashSecret(secret)
     const request = this.#requests.get(hash)
     if (!request) {
@@ -139,6 +144,7 @@ export class AccessCodes {
       return { status: 'approved', request }
     }
     this.#failures.push({
+      id: randomInt(2 ** 47).toString(36),
       time: Date.now(),
       client: clientKey(request.ip),
     })
@@ -179,8 +185,8 @@ export class AccessCodes {
       const now = Date.now()
       return Array.isArray(entries)
         ? entries
-            .filter((entry): entry is Failure => typeof entry?.time === 'number' && typeof entry.client === 'string' && entry.time <= now && entry.time + FAILURE_WINDOW_MS > now)
-            .map(({ time, client }) => ({ time, client }))
+            .filter((entry): entry is Failure => typeof entry?.id === 'string' && typeof entry.time === 'number' && typeof entry.client === 'string' && entry.time <= now && entry.time + FAILURE_WINDOW_MS > now)
+            .map(({ id, time, client }) => ({ id, time, client }))
             .sort((a, b) => a.time - b.time)
             .slice(-MAX_STORED_FAILURES)
         : []
@@ -190,10 +196,25 @@ export class AccessCodes {
     }
   }
 
+  #mergeFailures(): void {
+    if (!this.#failuresFile) {
+      return
+    }
+    const known = new Set(this.#failures.map(failure => failure.id))
+    const added = this.#loadFailures().filter(failure => !known.has(failure.id))
+    if (added.length) {
+      this.#failures = [
+        ...this.#failures,
+        ...added,
+      ].sort((a, b) => a.time - b.time)
+    }
+  }
+
   #saveFailures(): void {
     if (!this.#failuresFile) {
       return
     }
+    this.#mergeFailures()
     const tmp = join(dirname(this.#failuresFile), `.tmp-failures-${process.pid}`)
     try {
       mkdirSync(dirname(this.#failuresFile), { recursive: true })
