@@ -104,7 +104,7 @@ export class DevAccessGuard {
       this.#state = {
         grants: new Grants(this.dir),
         codes: new AccessCodes({
-          failuresFile: join(this.dir, 'failures.json'),
+          failuresDir: join(this.dir, 'failures'),
         }),
         notices: new AccessNotices(this.#log),
       }

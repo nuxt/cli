@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http'
 import type { AccessRequest } from '../../../src/dev/access/trust'
 
 import { createHash } from 'node:crypto'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { networkInterfaces, tmpdir } from 'node:os'
 
 import { join } from 'pathe'
@@ -18,10 +18,26 @@ import { readCredentials, stripCredentials, toAccessRequest, TOKEN_HEADER } from
 import { GRANT_TTL_MS, Grants, hashSecret, readGrants, removeGrants, safeEqual, writeGrant } from '../../../src/dev/access/store'
 import { ipApprovalApplies, isCrossSiteRequest, isLocalRequest, isNavigationRequest, isPageRequest, parseHostname } from '../../../src/dev/access/trust'
 
-const { afterRead, routeTable } = vi.hoisted(() => ({
+const { afterFailureWrite, afterRead, routeTable } = vi.hoisted(() => ({
   routeTable: { value: undefined as string | undefined },
   afterRead: { run: undefined as ((path: string) => Promise<void>) | undefined },
+  afterFailureWrite: { run: undefined as (() => void) | undefined },
 }))
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  const appendFileSync = ((...args: Parameters<typeof actual.appendFileSync>) => {
+    actual.appendFileSync(...args)
+    const run = afterFailureWrite.run
+    afterFailureWrite.run = undefined
+    run?.()
+  }) as typeof actual.appendFileSync
+  return {
+    ...actual,
+    appendFileSync,
+    default: { ...actual, appendFileSync },
+  }
+})
 
 vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:os')>()
@@ -685,9 +701,9 @@ describe('access codes', () => {
   })
 
   it('should count the wrong codes of another process serving at the same time', () => {
-    const failuresFile = join(dir, 'failures.json')
-    const outgoing = new AccessCodes({ failuresFile })
-    const incoming = new AccessCodes({ failuresFile })
+    const failuresDir = join(dir, 'failures')
+    const outgoing = new AccessCodes({ failuresDir })
+    const incoming = new AccessCodes({ failuresDir })
     const wrong = (request: { code: string }) => request.code === 'AAAA'
       ? 'BBBB'
       : 'AAAA'
@@ -702,7 +718,41 @@ describe('access codes', () => {
 
     expect(incoming.pausedUntil('192.168.1.20')).toBeGreaterThan(Date.now())
     expect(outgoing.create('192.168.1.20', 'a')).toBeUndefined()
-    expect(new AccessCodes({ failuresFile }).pausedUntil('192.168.1.20')).toBeGreaterThan(Date.now())
+    expect(new AccessCodes({ failuresDir }).pausedUntil('192.168.1.20')).toBeGreaterThan(Date.now())
+  })
+
+  it('should keep the wrong codes two processes record at the same time', () => {
+    const failuresDir = join(dir, 'failures')
+    const wrong = (request: { code: string }) => request.code === 'AAAA'
+      ? 'BBBB'
+      : 'AAAA'
+    const earlier = new AccessCodes({ failuresDir })
+    for (const tries of [MAX_TRIES, MAX_CLIENT_FAILURES - MAX_TRIES - 2]) {
+      const created = earlier.create('192.168.1.20', 'a')!
+      for (let i = 0; i < tries; i++) {
+        earlier.verify(created.secret, wrong(created.request))
+      }
+    }
+    const outgoing = new AccessCodes({ failuresDir })
+    const incoming = new AccessCodes({ failuresDir })
+    const first = outgoing.create('192.168.1.20', 'a')!
+    const second = incoming.create('192.168.1.20', 'a')!
+    afterFailureWrite.run = () => void outgoing.verify(first.secret, wrong(first.request))
+
+    incoming.verify(second.secret, wrong(second.request))
+
+    expect(new AccessCodes({ failuresDir }).pausedUntil('192.168.1.20')).toBeGreaterThan(Date.now())
+  })
+
+  it('should remove the wrong codes of hours long past', async () => {
+    const failuresDir = join(dir, 'failures')
+    const old = Math.floor(Date.now() / (60 * 60_000)) - 2
+    await mkdir(failuresDir, { recursive: true })
+    await writeFile(join(failuresDir, `${old}.jsonl`), `${JSON.stringify({ id: 'x', time: old * 60 * 60_000, client: '192.168.1.20' })}\n`)
+
+    void new AccessCodes({ failuresDir })
+
+    expect(await readdir(failuresDir)).toEqual([])
   })
 
   it('should end a request once its client is paused, whatever tries it has left', () => {
@@ -728,12 +778,12 @@ describe('access codes', () => {
   })
 
   it('should pause every code after too many wrong ones, across restarts', () => {
-    const failuresFile = join(dir, 'failures.json')
-    let codes = new AccessCodes({ failuresFile })
+    const failuresDir = join(dir, 'failures')
+    let codes = new AccessCodes({ failuresDir })
     let paused = false
     for (let i = 0; i < MAX_FAILURES; i++) {
       if (i % 15 === 0) {
-        codes = new AccessCodes({ failuresFile })
+        codes = new AccessCodes({ failuresDir })
       }
       const created = codes.create(`10.0.${i}.1`, 'a')!
       const result = codes.verify(created.secret, created.request.code === 'AAAA'
@@ -744,12 +794,12 @@ describe('access codes', () => {
     expect(paused).toBe(true)
     expect(codes.pausedUntil()).toBeGreaterThan(Date.now())
     expect(codes.create('10.9.9.9', 'a')).toBeUndefined()
-    expect(new AccessCodes({ failuresFile }).pausedUntil()).toBeGreaterThan(Date.now())
+    expect(new AccessCodes({ failuresDir }).pausedUntil()).toBeGreaterThan(Date.now())
   })
 
   it('should not let a paused request be verified', () => {
-    const failuresFile = join(dir, 'failures.json')
-    const codes = new AccessCodes({ failuresFile })
+    const failuresDir = join(dir, 'failures')
+    const codes = new AccessCodes({ failuresDir })
     const pending = codes.create('192.168.1.50', 'a')!
     for (let i = 0; i < MAX_FAILURES / MAX_TRIES; i++) {
       const created = codes.create(`10.0.${i}.1`, 'a')!
@@ -763,8 +813,8 @@ describe('access codes', () => {
   })
 
   it('should pause the codes of a client that typed too many wrong ones, and only that client', () => {
-    const failuresFile = join(dir, 'failures.json')
-    const codes = new AccessCodes({ failuresFile })
+    const failuresDir = join(dir, 'failures')
+    const codes = new AccessCodes({ failuresDir })
     const wrong = (request: { code: string }) => request.code === 'AAAA'
       ? 'BBBB'
       : 'AAAA'
@@ -779,7 +829,7 @@ describe('access codes', () => {
 
     expect(codes.create('fd00::4', 'a')).toBeUndefined()
     expect(codes.verify(pending.secret, pending.request.code)).toMatchObject({ status: 'paused' })
-    expect(new AccessCodes({ failuresFile }).create('fd00::5', 'a')).toBeUndefined()
+    expect(new AccessCodes({ failuresDir }).create('fd00::5', 'a')).toBeUndefined()
     expect(codes.pausedUntil()).toBeUndefined()
     const other = codes.create('fd01::1', 'a')!
     expect(codes.verify(other.secret, other.request.code)).toMatchObject({ status: 'approved' })

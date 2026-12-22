@@ -1,8 +1,7 @@
 import { randomInt } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import process from 'node:process'
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 
-import { dirname, join } from 'pathe'
+import { join } from 'pathe'
 
 import { debug } from '../../utils/logger'
 import { clientKey } from './ip'
@@ -25,8 +24,10 @@ const CODE_LENGTH = 4
 const MAX_PENDING = 20
 const MAX_PENDING_PER_IP = 3
 
-/** Wrong codes kept on disk: enough to tell how many each recent client typed. */
+/** Wrong codes kept in memory: enough to tell how many each recent client typed. */
 const MAX_STORED_FAILURES = 1000
+
+const FAILURE_FILE_RE = /^(\d+)\.jsonl$/
 
 export interface CodeRequest {
   /** Identifies the request in terminal notices, without revealing its secret. */
@@ -60,17 +61,17 @@ interface Failure {
  * hour pause the codes of the client that typed them, and 60 wrong codes an
  * hour, across all clients, pause every code.
  *
- * Wrong codes are counted in `failuresFile`, so that restarting the dev server
- * does not start the count again, and processes serving at the same time
- * during a handover count each other's.
+ * Wrong codes are appended to a file per hour in `failuresDir`, so that
+ * restarting the dev server does not start the count again, and processes
+ * serving at the same time during a handover count each other's.
  */
 export class AccessCodes {
   #requests = new Map<string, CodeRequest>()
   #failures: Failure[]
-  #failuresFile?: string
+  #failuresDir?: string
 
-  constructor(options: { failuresFile?: string } = {}) {
-    this.#failuresFile = options.failuresFile
+  constructor(options: { failuresDir?: string } = {}) {
+    this.#failuresDir = options.failuresDir
     this.#failures = this.#loadFailures()
   }
 
@@ -143,12 +144,13 @@ export class AccessCodes {
       this.#requests.delete(hash)
       return { status: 'approved', request }
     }
-    this.#failures.push({
+    const failure: Failure = {
       id: randomInt(2 ** 47).toString(36),
       time: Date.now(),
       client: clientKey(request.ip),
-    })
-    this.#saveFailures()
+    }
+    this.#failures.push(failure)
+    this.#saveFailure(failure)
     const paused = !!this.pausedUntil(request.ip)
     if (paused || request.tries >= MAX_TRIES) {
       this.#requests.delete(hash)
@@ -177,27 +179,56 @@ export class AccessCodes {
   }
 
   #loadFailures(): Failure[] {
-    if (!this.#failuresFile) {
+    const dir = this.#failuresDir
+    if (!dir) {
       return []
     }
+    let names: string[]
     try {
-      const entries = JSON.parse(readFileSync(this.#failuresFile, 'utf8'))
-      const now = Date.now()
-      return Array.isArray(entries)
-        ? entries
-            .filter((entry): entry is Failure => typeof entry?.id === 'string' && typeof entry.time === 'number' && typeof entry.client === 'string' && entry.time <= now && entry.time + FAILURE_WINDOW_MS > now)
-            .map(({ id, time, client }) => ({ id, time, client }))
-            .sort((a, b) => a.time - b.time)
-            .slice(-MAX_STORED_FAILURES)
-        : []
+      names = readdirSync(dir)
     }
     catch {
       return []
     }
+    const now = Date.now()
+    const failures: Failure[] = []
+    for (const name of names) {
+      const match = FAILURE_FILE_RE.exec(name)
+      if (!match) {
+        continue
+      }
+      // Nothing is appended to a file whose hour has passed, so removing it cannot lose a wrong code.
+      if (Number(match[1]) < Math.floor(now / FAILURE_WINDOW_MS) - 1) {
+        rmSync(join(dir, name), { force: true })
+        continue
+      }
+      let text: string
+      try {
+        text = readFileSync(join(dir, name), 'utf8')
+      }
+      catch {
+        continue
+      }
+      for (const line of text.split('\n')) {
+        let entry: Partial<Failure> | undefined
+        try {
+          entry = line
+            ? JSON.parse(line)
+            : undefined
+        }
+        catch {
+          continue
+        }
+        if (typeof entry?.id === 'string' && typeof entry.time === 'number' && typeof entry.client === 'string' && entry.time <= now && entry.time + FAILURE_WINDOW_MS > now) {
+          failures.push({ id: entry.id, time: entry.time, client: entry.client })
+        }
+      }
+    }
+    return failures.sort((a, b) => a.time - b.time).slice(-MAX_STORED_FAILURES)
   }
 
   #mergeFailures(): void {
-    if (!this.#failuresFile) {
+    if (!this.#failuresDir) {
       return
     }
     const known = new Set(this.#failures.map(failure => failure.id))
@@ -210,16 +241,15 @@ export class AccessCodes {
     }
   }
 
-  #saveFailures(): void {
-    if (!this.#failuresFile) {
+  /** Append a wrong code to its hour's file, which no other process rewrites. */
+  #saveFailure(failure: Failure): void {
+    const dir = this.#failuresDir
+    if (!dir) {
       return
     }
-    this.#mergeFailures()
-    const tmp = join(dirname(this.#failuresFile), `.tmp-failures-${process.pid}`)
     try {
-      mkdirSync(dirname(this.#failuresFile), { recursive: true })
-      writeFileSync(tmp, JSON.stringify(this.#failures.slice(-MAX_STORED_FAILURES)), { mode: 0o600 })
-      renameSync(tmp, this.#failuresFile)
+      mkdirSync(dir, { recursive: true })
+      appendFileSync(join(dir, `${Math.floor(failure.time / FAILURE_WINDOW_MS)}.jsonl`), `${JSON.stringify(failure)}\n`, { mode: 0o600 })
     }
     catch (error) {
       debug('Could not record a wrong access code:', error)
