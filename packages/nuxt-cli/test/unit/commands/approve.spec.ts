@@ -126,7 +126,18 @@ describe('nuxt approve', () => {
       join(project, 'server'),
       '--token',
     ])).rejects.toThrow(`nuxt approve --cwd ${quoteArgument(relative(process.cwd(), project), false)} --token`)
-    expect(quoteArgument(relative(process.cwd(), project), false)).toMatch(/^'.*my app'$/)
+    expect(quoteArgument(relative(process.cwd(), project), false)).toMatch(/^'[\s\S]*my app'$/)
+  })
+
+  it.skipIf(process.platform === 'win32')('should quote a directory with shell separators in the suggested command', async () => {
+    const project = join(cwd, 'a;b')
+    await mkdir(join(project, 'server'), { recursive: true })
+    await writeFile(join(project, 'nuxt.config.ts'), 'export default {}\n')
+
+    await expect(runCommand('approve', [
+      join(project, 'server'),
+      '--token',
+    ])).rejects.toThrow(/--cwd '[^']*a;b' --token/)
   })
 
   it('should ask for exactly one action', async () => {
