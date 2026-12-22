@@ -755,6 +755,24 @@ describe('access codes', () => {
     expect(await readdir(failuresDir)).toEqual([])
   })
 
+  it('should keep the wrong codes recorded after one that was cut short', async () => {
+    const failuresDir = join(dir, 'failures')
+    await mkdir(failuresDir, { recursive: true })
+    await writeFile(join(failuresDir, `${Math.floor(Date.now() / (60 * 60_000))}.jsonl`), '{"id":"cut')
+    const codes = new AccessCodes({ failuresDir })
+    const wrong = (request: { code: string }) => request.code === 'AAAA'
+      ? 'BBBB'
+      : 'AAAA'
+    for (let round = 0; round < MAX_CLIENT_FAILURES / MAX_TRIES; round++) {
+      const created = codes.create('192.168.1.20', 'a')!
+      for (let i = 0; i < MAX_TRIES; i++) {
+        codes.verify(created.secret, wrong(created.request))
+      }
+    }
+
+    expect(new AccessCodes({ failuresDir }).pausedUntil('192.168.1.20')).toBeGreaterThan(Date.now())
+  })
+
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('should keep counting when the wrong codes of hours long past cannot be removed', async () => {
     const failuresDir = join(dir, 'failures')
     const hour = Math.floor(Date.now() / (60 * 60_000))

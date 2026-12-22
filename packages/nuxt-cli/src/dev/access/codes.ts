@@ -254,7 +254,7 @@ export class AccessCodes {
     }
     try {
       mkdirSync(dir, { recursive: true })
-      appendFileSync(join(dir, `${Math.floor(failure.time / FAILURE_WINDOW_MS)}.jsonl`), `${JSON.stringify(failure)}\n`, { mode: 0o600 })
+      appendFileSync(join(dir, `${Math.floor(failure.time / FAILURE_WINDOW_MS)}.jsonl`), `\n${JSON.stringify(failure)}\n`, { mode: 0o600 })
     }
     catch (error) {
       debug('Could not record a wrong access code:', error)
