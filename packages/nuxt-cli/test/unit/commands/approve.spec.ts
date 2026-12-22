@@ -35,7 +35,7 @@ describe('nuxt approve', () => {
         hash: hashSecret('192.168.1.20'),
       }),
     ])
-    expect(success).toHaveBeenCalledWith('Approved 192.168.1.20 for 24 hours.')
+    expect(success).toHaveBeenCalledWith(expect.stringMatching(/^Approved 192\.168\.1\.20 for 24 hours\. Every client connecting from it is let in, .*`nuxt approve --token`/))
   })
 
   it.each([

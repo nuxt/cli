@@ -22,7 +22,7 @@ export default defineCommand({
     ...rootDirArgs,
     ip: {
       type: 'string',
-      description: 'Approve every request from an IP address of your network',
+      description: 'Approve every request from the IP address of a single device on your network',
       valueHint: 'address',
     },
     token: {
@@ -107,7 +107,7 @@ export default defineCommand({
         expires,
         ip: address,
       })
-      logger.success(`Approved ${address} for 24 hours.`)
+      logger.success(`Approved ${address} for 24 hours. Every client connecting from it is let in, so if devices share it (behind a proxy or NAT), revoke it with \`nuxt approve --reset\` and use \`nuxt approve --token\` instead.`)
       return
     }
 

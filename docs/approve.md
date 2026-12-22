@@ -30,7 +30,7 @@ npx nuxt approve [ROOTDIR] [--cwd=<directory>] [--ip=<address>] [--token] [--lis
 | Option              | Default | Description                                                                             |
 |---------------------|---------|-----------------------------------------------------------------------------------------|
 | `--cwd=<directory>` |         | Specify the root directory of your Nuxt project                                         |
-| `--ip=<address>`    |         | Approve every request from an IP address of your network                                |
+| `--ip=<address>`    |         | Approve every request from the IP address of a single device on your network            |
 | `--token`           |         | Create a token for a client without a browser, to send in the `x-nuxt-dev-token` header |
 | `--list`            |         | List the approved clients                                                               |
 | `--reset`           |         | Revoke every approved client and close their connections                                |
