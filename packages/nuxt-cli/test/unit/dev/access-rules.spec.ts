@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http'
 import type { AccessRequest } from '../../../src/dev/access/trust'
 
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { networkInterfaces, tmpdir } from 'node:os'
 
 import { join } from 'pathe'
@@ -753,6 +753,25 @@ describe('access codes', () => {
     void new AccessCodes({ failuresDir })
 
     expect(await readdir(failuresDir)).toEqual([])
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('should keep counting when the wrong codes of hours long past cannot be removed', async () => {
+    const failuresDir = join(dir, 'failures')
+    const hour = Math.floor(Date.now() / (60 * 60_000))
+    await mkdir(failuresDir, { recursive: true })
+    await writeFile(join(failuresDir, `${hour - 2}.jsonl`), '')
+    await writeFile(join(failuresDir, `${hour}.jsonl`), Array.from({ length: MAX_CLIENT_FAILURES }, (_, i) => JSON.stringify({
+      id: String(i),
+      time: Date.now() - 1000,
+      client: '192.168.1.20',
+    })).join('\n'))
+    await chmod(failuresDir, 0o555)
+    try {
+      expect(new AccessCodes({ failuresDir }).pausedUntil('192.168.1.20')).toBeGreaterThan(Date.now())
+    }
+    finally {
+      await chmod(failuresDir, 0o755)
+    }
   })
 
   it('should end a request once its client is paused, whatever tries it has left', () => {

@@ -199,7 +199,12 @@ export class AccessCodes {
       }
       // Nothing is appended to a file whose hour has passed, so removing it cannot lose a wrong code.
       if (Number(match[1]) < Math.floor(now / FAILURE_WINDOW_MS) - 1) {
-        rmSync(join(dir, name), { force: true })
+        try {
+          rmSync(join(dir, name), { force: true })
+        }
+        catch (error) {
+          debug('Could not remove wrong access codes of an hour long past:', error)
+        }
         continue
       }
       let text: string
