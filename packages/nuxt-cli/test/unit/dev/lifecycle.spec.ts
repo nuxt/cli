@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { BroadcastChannel } from 'node:worker_threads'
 
+import { defu } from 'defu'
 import { join } from 'pathe'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -31,6 +32,13 @@ vi.mock('../../../src/utils/kit', () => ({
     writeTypes,
   }),
   tryResolveNuxt: () => undefined,
+}))
+
+vi.mock('../../../src/dev/tunnel', () => ({
+  startTunnel: () => Promise.resolve({
+    url: 'https://tunnel.example.test',
+    close: () => Promise.resolve(),
+  }),
 }))
 
 const { NuxtDevServer } = await import('../../../src/dev/utils')
@@ -1035,57 +1043,112 @@ describe('dev server cors origins', () => {
     vi.unstubAllEnvs()
   })
 
-  async function resolveCorsOrigins() {
-    const server = createServer()
+  async function resolveCorsOrigins(config: Record<string, any> = {}, listenOverrides: Record<string, any> = {}) {
+    let nuxt: FakeNuxt | undefined
+    loadNuxt.mockImplementation(({ defaults }) => Promise.resolve(nuxt = createNuxt(defu(config, defaults))))
+    const server = createServer({
+      listenOverrides: {
+        hostname: '127.0.0.1',
+        port: 0,
+        showURL: false,
+        qr: false,
+        ...listenOverrides,
+      },
+    })
     await server.init()
-    await server.load(true, { type: 'shortcut' })
     const { port } = server.listener.address as AddressInfo
-    return { port, origin: loadNuxt.mock.lastCall![0].defaults.devServer.cors.origin }
+    return { port, origin: nuxt!.options.devServer.cors?.origin }
   }
 
-  it('should pass the listener origin with its port as a `devServer.cors` default', async () => {
+  it.each([
+    {
+      name: 'list',
+      configured: ['http://localhost:5173'],
+    },
+    { name: 'empty list', configured: [] },
+    { name: 'string', configured: 'http://localhost:5173' },
+    { name: '`*`', configured: '*' },
+  ])('should leave a configured $name as it is', async ({ configured }) => {
+    vi.stubEnv('PORTLESS_URL', 'https://myapp.localhost/')
+
+    const { origin } = await resolveCorsOrigins({
+      devServer: {
+        cors: { origin: configured },
+      },
+    })
+
+    expect(origin).toEqual(configured)
+  })
+
+  it('should leave a configured list as it is with `--tunnel`', async () => {
+    const { origin } = await resolveCorsOrigins({
+      devServer: {
+        cors: {
+          origin: ['http://localhost:5173'],
+        },
+      },
+    }, { tunnel: true })
+
+    expect(origin).toEqual(['http://localhost:5173'])
+  })
+
+  it('should allow any origin with `--public`', async () => {
+    const { origin } = await resolveCorsOrigins({
+      devServer: {
+        cors: {
+          origin: ['http://localhost:5173'],
+        },
+      },
+    }, { public: true })
+
+    expect(origin).toBe('*')
+  })
+
+  it('should leave the default to Nuxt without a hostname', async () => {
+    const { origin } = await resolveCorsOrigins({}, { hostname: undefined })
+
+    expect(origin).toBeUndefined()
+  })
+
+  it('should allow the listener origin with its port', async () => {
     const { port, origin } = await resolveCorsOrigins()
 
-    expect(origin).toEqual([
-      expect.any(RegExp),
-      `http://127.0.0.1:${port}`,
-    ])
+    expect(origin(`http://127.0.0.1:${port}`)).toBe(true)
+  })
+
+  it('should allow the tunnel origin with a hostname', async () => {
+    const { origin } = await resolveCorsOrigins({}, { tunnel: true })
+
+    expect(origin('https://tunnel.example.test')).toBe(true)
+    expect(origin('https://other.example.test')).toBe(false)
   })
 
   it('should keep localhost origins allowed alongside the listener origin', async () => {
     const { origin } = await resolveCorsOrigins()
-    const isAllowed = (value: string) => origin.some((entry: string | RegExp) => typeof entry === 'string'
-      ? entry === value
-      : entry.test(value))
 
-    expect(isAllowed('http://localhost:5173')).toBe(true)
-    expect(isAllowed('http://[::1]:3000')).toBe(true)
-    expect(isAllowed('http://example.test')).toBe(false)
+    expect(origin('http://localhost:5173')).toBe(true)
+    expect(origin('http://127.0.0.1:3001')).toBe(true)
+    expect(origin('http://[::1]:3000')).toBe(true)
+    expect(origin('http://example.test')).toBe(false)
   })
 
-  it('should leave the base URL out of the `devServer.cors` defaults', async () => {
-    loadNuxt.mockImplementation(() => Promise.resolve(createNuxt({
+  it('should allow the tunnel origin of an app with a base URL', async () => {
+    const { origin } = await resolveCorsOrigins({
       app: { baseURL: '/app/', buildAssetsDir: '/_nuxt/' },
-    })))
+    }, { tunnel: true })
 
-    const { port, origin } = await resolveCorsOrigins()
-
-    expect(origin).toEqual([
-      expect.any(RegExp),
-      `http://127.0.0.1:${port}`,
-    ])
+    expect(origin('https://tunnel.example.test')).toBe(true)
   })
 
-  it('should pass each portless origin once as a `devServer.cors` default', async () => {
-    vi.stubEnv('PORTLESS_URL', 'https://myapp.localhost/')
+  it('should allow the portless origins without a hostname', async () => {
+    vi.stubEnv('PORTLESS_URL', 'https://myapp.test/')
+    vi.stubEnv('PORTLESS_NGROK_URL', 'https://share.example.test/')
 
-    const { port, origin } = await resolveCorsOrigins()
+    const { origin } = await resolveCorsOrigins({}, { hostname: undefined })
 
-    expect(origin).toEqual([
-      expect.any(RegExp),
-      'https://myapp.localhost',
-      `http://127.0.0.1:${port}`,
-    ])
+    expect(origin('https://myapp.test')).toBe(true)
+    expect(origin('https://share.example.test')).toBe(true)
+    expect(origin('https://example.test')).toBe(false)
   })
 
   it('should allow the origin of a listener that rebinds to the configured port', async () => {
@@ -1109,7 +1172,7 @@ describe('dev server cors origins', () => {
     await server.init()
 
     expect((server.listener.address as AddressInfo).port).toBe(configuredPort)
-    expect(nuxt!.options.devServer.cors.origin).toContain(`http://127.0.0.1:${configuredPort}`)
+    expect(nuxt!.options.devServer.cors.origin(`http://127.0.0.1:${configuredPort}`)).toBe(true)
   })
 })
 
