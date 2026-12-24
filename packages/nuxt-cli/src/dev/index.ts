@@ -305,6 +305,10 @@ export async function initialize(devContext: NuxtDevContext, ctx: InitializeOpti
     listenOverrides: ctx.listenOverrides,
     handoverFrom: devContext.handoverFrom,
     captureUIEvents,
+    // The process that forked this one owns the terminal.
+    accessNotice: ipc.enabled
+      ? notice => ipc.send({ type: 'nuxt:internal:dev:access', notice })
+      : undefined,
   })
 
   let address: string

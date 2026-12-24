@@ -16,6 +16,7 @@ COMMANDS
            add    Add Nuxt modules and layers
   add-template    Create a new template file.
        analyze    Build Nuxt and analyze production bundle (experimental)
+       approve    Let other devices reach the Nuxt dev server
          build    Build Nuxt for production deployment
        cleanup    Clean up generated Nuxt files and caches
            dev    Run Nuxt development server

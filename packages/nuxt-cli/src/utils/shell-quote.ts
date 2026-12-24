@@ -1,4 +1,4 @@
-const NEEDS_QUOTING_RE = /[\s"'$`\\]/
+const NEEDS_QUOTING_RE = /[\s"'$`\\;&|<>()*?[\]{}#~!]/
 const SINGLE_QUOTE_RE = /'/g
 const BACKSLASHES_BEFORE_QUOTE_RE = /(\\*)"/g
 const TRAILING_BACKSLASHES_RE = /(\\*)$/

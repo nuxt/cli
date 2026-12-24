@@ -80,6 +80,11 @@ const DOCS: DocEntry[] = [
     command: ['analyze'],
   },
   {
+    id: 'approve',
+    file: 'approve.md',
+    command: ['approve'],
+  },
+  {
     id: 'build',
     file: 'build.md',
     command: ['build'],

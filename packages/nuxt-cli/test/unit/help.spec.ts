@@ -35,7 +35,7 @@ describe('help', () => {
     expect(await usage(main)).toMatchInlineSnapshot(`
       "Nuxt CLI (nuxt v0.0.0)
 
-      USAGE nuxt [OPTIONS] [COMMAND] add|add-template|analyze|build|cleanup|curl|dev|devtools|docs|generate|info|module|prepare|preview|task|test|typecheck|upgrade
+      USAGE nuxt [OPTIONS] [COMMAND] add|add-template|analyze|approve|build|cleanup|curl|dev|devtools|docs|generate|info|module|prepare|preview|task|test|typecheck|upgrade
 
       ARGUMENTS
 
@@ -50,6 +50,7 @@ describe('help', () => {
                  add    Add Nuxt modules and layers                                     
         add-template    Create a new template file.                                     
              analyze    Build Nuxt and analyze production bundle (experimental)         
+             approve    Let other devices reach the Nuxt dev server                     
                build    Build Nuxt for production deployment                            
              cleanup    Clean up generated Nuxt files and caches                        
                 curl    Send an HTTP request to your running Nuxt dev server            
@@ -124,6 +125,26 @@ describe('help', () => {
                                                                   --put    Shorthand for \`--method put\`                                
                                                                 --trace    Shorthand for \`--method trace\`                              
                                                                 --patch    Shorthand for \`--method patch\`                              
+      "
+    `)
+  })
+
+  it('nuxt approve', async () => {
+    expect(await usage(commands.approve, main)).toMatchInlineSnapshot(`
+      "Let other devices reach the Nuxt dev server (nuxt approve v0.0.0)
+
+      USAGE nuxt approve [OPTIONS] [ROOTDIR]
+
+      ARGUMENTS
+
+        ROOTDIR    The root directory of your Nuxt project (default: .)
+
+      OPTIONS
+
+        --ip=<address>    Approve every request from the IP address of a single device on your network           
+               --token    Create a token for a client without a browser, to send in the \`x-nuxt-dev-token\` header
+                --list    List the approved clients                                                              
+               --reset    Revoke every approved client and close their connections                               
       "
     `)
   })
@@ -242,7 +263,7 @@ describe('help', () => {
                              --clipboard    Copy the URL to the clipboard (Default: false)                                                                                                      
                                     --qr    Print a QR code for the public URL (enabled by default when one is available)                                                                       
                                 --tunnel    Expose the server via a Cloudflare quick tunnel                                                                                                     
-                                --public    Listen on all network interfaces and allow any host to connect                                                                                      
+                                --public    Listen on all network interfaces and let any host and any client connect, without access control                                                    
                        --publicURL=<url>    Public URL to display (used for QR code and clipboard)                                                                                              
                                  --https    Enable HTTPS with a locally-trusted development certificate                                                                                         
                      --https.cert=<path>    Path to TLS certificate                                                                                                                             

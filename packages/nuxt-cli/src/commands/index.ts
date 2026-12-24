@@ -78,6 +78,7 @@ const commandLoaders = {
   'add': () => import('./add').then(_rDefault),
   'add-template': () => import('./add-template').then(_rDefault),
   'analyze': () => import('./analyze').then(_rDefault),
+  'approve': () => import('./approve').then(_rDefault),
   'build': () => import('./build').then(_rDefault),
   'cleanup': () => import('./cleanup').then(_rDefault),
   'curl': () => import('./curl').then(_rDefault),

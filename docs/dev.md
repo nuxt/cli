@@ -53,7 +53,7 @@ The `dev` command starts a development server with hot module replacement at [ht
 | `--clipboard`                        | `false`           | Copy the URL to the clipboard                                                                                                                        |
 | `--qr`                               |                   | Print a QR code for the public URL (enabled by default when one is available)                                                                        |
 | `--tunnel`                           |                   | Expose the server via a Cloudflare quick tunnel                                                                                                      |
-| `--public`                           |                   | Listen on all network interfaces and allow any host to connect                                                                                       |
+| `--public`                           |                   | Listen on all network interfaces and let any host and any client connect, without access control                                                     |
 | `--publicURL=<url>`                  |                   | Public URL to display (used for QR code and clipboard)                                                                                               |
 | `--https`                            |                   | Enable HTTPS with a locally-trusted development certificate                                                                                          |
 | `--https.cert=<path>`                |                   | Path to TLS certificate                                                                                                                              |
@@ -124,6 +124,54 @@ With `--open`, the prompt also offers to open the running server in your browser
 
 The same lock file is how [`nuxt curl`](/docs/api/commands/curl) and [`nuxt task`](/docs/api/commands/task) find the server to talk to.
 
+## Access from other devices
+
+The dev server only responds to your own machine and the clients you approved, whatever it listens on. That covers everything it serves: your pages and server routes, the bundler's modules and source files, HMR WebSockets, and the loading and error pages.
+
+With `--host`, open the Network URL on another device (or the Tunnel URL with `--tunnel`), and you get a page with a **Request access** button. The terminal shows a code:
+
+```
+ℹ Access code for 192.168.1.20 (Safari, iPhone), valid for 5 minutes:
+
+  ╭──────────╮
+  │   K7FQ   │
+  ╰──────────╯
+```
+
+Type it on the device and that browser is approved for 24 hours, with a cookie your app never sees. Check **Allow any request from `<address>`** to approve every app on that device instead. The page needs no JavaScript. A client without a browser is told what to run, and [`nuxt approve`](/docs/api/commands/approve) lets it in or revokes every approval.
+
+A request counts as local when it comes from this machine and names `localhost`, a `*.localhost` host, an address of this machine, the host you passed to `--host`, or one of `trustedHosts`. Requests a proxy forwarded for another client or host (`X-Forwarded-For`, `Forwarded`, `X-Forwarded-Host` and the like) are not local. Browser requests sent by another site are refused, apart from page navigations and the origins in `devServer.cors` or `trustedOrigins`.
+
+```ts [nuxt.config.ts]
+export default defineNuxtConfig({
+  devServer: {
+    accessControl: {
+      // Also local: a domain of your hosts file
+      trustedHosts: ['myapp.test'],
+      // Always allowed, like `nuxt approve --ip`
+      trustedIPs: ['192.168.1.0/24'],
+      // Allowed to send cross-site requests (still local or approved clients only)
+      trustedOrigins: ['capacitor://localhost'],
+    },
+  },
+})
+```
+
+| Option | Description |
+|--------|-------------|
+| `trustedHosts` | Hostnames that count as this machine. A leading dot also matches subdomains (`.myapp.test`). Hosts in `devServer.allowedHosts` or `vite.server.allowedHosts` are not trusted this way, since that is where tunnels are listed. |
+| `trustedIPs` | IP addresses or CIDR ranges that are always allowed, for requests to an IP address, a `localhost` name or a trusted host. |
+| `trustedOrigins` | Origins allowed to send cross-site requests. They grant no access by themselves. |
+| `trustLocal` | Set to `false` when a forwarder of raw connections on your machine (`ssh -R`, `ngrok tcp`, `socat`) sends no proxy headers, so its clients would look local. Default: `true`. |
+| `notify` | Set to `false` to not ring the terminal bell or show a desktop notification when a device asks for access. The code is shown either way. Default: `true`. |
+| `authorize` | `(req) => boolean \| undefined` called with the Node request of every client that is not local. `true` allows it, `false` refuses it, and `undefined` carries on with the approved clients. A thrown error refuses it. |
+
+Set `devServer.accessControl: false` or `NUXT_DEV_ACCESS_CONTROL=false` to let any client in. Cross-site browser requests are still refused then. Pass `--public` to let any client and any site in. Both are off in StackBlitz and CodeSandbox, which put their own access control in front of the dev server. `NUXT_DEV_ACCESS_CONTROL=true` turns them on whatever else says.
+
+::note
+Inside a container, requests to a published port come from the container's gateway, as do those from other machines when the port is published on every interface. Approve each browser with its code, or publish the port on `127.0.0.1` only and list the gateway in `trustedIPs`. Behind a reverse proxy running in another container (DDEV, Lando, Traefik), requests come from the proxy's address: approve each browser, or list the proxy's host in `trustedHosts` and its address in `trustedIPs`, which lets in every client that can reach the proxy. On a plain HTTP network address, browsers do not send `Sec-Fetch-*` headers, so a website open on a device whose address is approved can send `GET` requests to your app (it cannot read the responses). Approving only the browser, the default, avoids that, except for navigations: a link or a `GET` form on another site still opens your app with the browser's approval, as it would any site you are signed in to.
+::
+
 ## HTTPS
 
 `--https` serves over TLS, generating a locally-trusted certificate with `mkcert` when it is installed and a self-signed one otherwise. `--https.cert` and `--https.key` use a certificate you already have, and `--https.pfx` with `--https.passphrase` a PKCS#12 keystore.
@@ -163,4 +211,5 @@ The build timings, `perf-report.json` and `perf-trace.json` come from Nuxt's own
 | `NUXT_TUI`                | `1` to force the interactive UI on, `plain` to opt out               |
 | `NUXT_TERM_THEME`         | `light` or `dark`, when the terminal's background cannot be detected  |
 | `NUXT_IGNORE_LOCK`        | `1` to ignore a dev server already running for this project           |
+| `NUXT_DEV_ACCESS_CONTROL` | `false` to let any client in (cross-site requests are still refused), `true` to require approval whatever the config says |
 | `NUXT_IGNORE_UPDATE_CHECK`| `1` to stop the CLI checking for newer Nuxt releases                  |
