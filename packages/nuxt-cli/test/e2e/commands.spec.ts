@@ -50,6 +50,7 @@ describe('commands', () => {
     'curl': 'todo',
     'task': 'todo',
     'devtools': 'todo',
+    'feedback': 'todo',
     'docs': async () => {
       const res = await x(nuxi, ['docs', '--no-open'], {
         throwOnError: true,
