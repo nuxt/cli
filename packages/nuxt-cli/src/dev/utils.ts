@@ -130,7 +130,7 @@ function devForkParentPid(): number | undefined {
 
 const TRAILING_SLASH_RE = /\/$/
 
-/** Nuxt's own `devServer.cors.origin` default, which an injected `origin` array replaces. */
+/** Nuxt's own `devServer.cors.origin` default, which an injected `origin` replaces. */
 const LOCALHOST_ORIGIN_RE = /^https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/
 
 /**
@@ -813,12 +813,37 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
       loadOptions.defaults = resolveDevServerDefaults({ hostname }, urls)
     }
 
+    const isAllowedOrigin = this.#resolveCorsOrigin()
+    if (isAllowedOrigin) {
+      loadOptions.defaults = defu(loadOptions.defaults, {
+        devServer: {
+          cors: { origin: isAllowedOrigin },
+        },
+      })
+    }
+
     // A default rather than an override, so a project can still opt out.
     if (captureUIEvents) {
       loadOptions.defaults = { ...loadOptions.defaults, tracingChannel: true } as NuxtConfig
     }
 
     return loadOptions
+  }
+
+  /**
+   * The `devServer.cors.origin` default for a server with an explicit host or
+   * behind portless. A function, since `defu` would concatenate an array with
+   * the list a project configures.
+   */
+  #resolveCorsOrigin(): ((origin: string) => boolean) | undefined {
+    const portlessOrigins = resolvePortlessURLs().all
+    const hasHostname = !!this.options.listenOverrides?.hostname
+    if (!hasHostname && portlessOrigins.length === 0) {
+      return undefined
+    }
+    return origin => LOCALHOST_ORIGIN_RE.test(origin)
+      || portlessOrigins.includes(origin)
+      || (hasHostname && this.listener.getURLs().some(({ url }) => new URL(url).origin === origin))
   }
 
   /**
@@ -1134,13 +1159,6 @@ export class NuxtDevServer extends EventEmitter<DevServerEventMap> {
       const allowedHosts = this.#currentNuxt.options.vite.server?.allowedHosts
       if (Array.isArray(allowedHosts)) {
         this.#currentNuxt.options.vite.server!.allowedHosts = dedupe(allowedHosts)
-      }
-      const cors = devServer.cors
-      if (this.options.listenOverrides?.hostname && Array.isArray(cors?.origin)) {
-        cors.origin = dedupe([
-          ...cors.origin,
-          ...urls.map(u => new URL(u).origin),
-        ])
       }
     }
   }
@@ -1612,24 +1630,10 @@ function resolveDevServerDefaults(listenOptions: { hostname?: string }, urls: st
 
   // defined hostname
   if (listenOptions.hostname) {
-    defaultConfig.devServer = {
-      cors: {
-        origin: urls.map(u => new URL(u).origin),
-      },
-    }
     defaultConfig.vite = defu(defaultConfig.vite, {
       server: {
         allowedHosts: [listenOptions.hostname],
       },
-    })
-  }
-
-  // Browser requests reach us through the portless proxy, so its origins have
-  // to be allowed even when the server itself is bound to localhost.
-  const portlessOrigins = resolvePortlessURLs().all
-  if (portlessOrigins.length > 0) {
-    defaultConfig.devServer = defu(defaultConfig.devServer, {
-      cors: { origin: portlessOrigins },
     })
   }
 
@@ -1638,16 +1642,8 @@ function resolveDevServerDefaults(listenOptions: { hostname?: string }, urls: st
   if (Array.isArray(allowedHosts)) {
     defaultConfig.vite!.server!.allowedHosts = dedupe(allowedHosts)
     defaultConfig.devServer = {
-      ...defaultConfig.devServer,
       allowedHosts: dedupe(allowedHosts),
     } as NuxtConfig['devServer']
-  }
-  const corsOrigin = defaultConfig.devServer?.cors?.origin
-  if (Array.isArray(corsOrigin)) {
-    defaultConfig.devServer!.cors!.origin = [
-      LOCALHOST_ORIGIN_RE,
-      ...dedupe(corsOrigin),
-    ]
   }
 
   return defaultConfig
