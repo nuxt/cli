@@ -18,13 +18,16 @@ async function resolveReadableOrigins(origin: string | string[] | undefined, arg
       cors: { origin },
     },
   })}\n`)
-  const port = await getPort({ host: '127.0.0.1', port: 3660 })
-  const { result: { close } } = await runCommand('dev', [`--port=${port}`, `--cwd=${fixtureDir}`, ...args]) as any
+  const port = await getPort({ port: 3660 })
+  const { result: { listener, close } } = await runCommand('dev', [`--port=${port}`, `--cwd=${fixtureDir}`, ...args]) as any
+  const host = listener.address.address === '::1'
+    ? '[::1]'
+    : '127.0.0.1'
 
   try {
     const readable: string[] = []
     for (const candidate of [LISTED, LOOPBACK, OUTSIDE]) {
-      const response = await fetch(`http://127.0.0.1:${port}/_nuxt/@vite/client`, {
+      const response = await fetch(`http://${host}:${port}/_nuxt/@vite/client`, {
         headers: { origin: candidate },
       })
       await response.body?.cancel()

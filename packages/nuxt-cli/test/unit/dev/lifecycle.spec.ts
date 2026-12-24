@@ -1110,7 +1110,7 @@ describe('dev server cors origins', () => {
     expect(origin).toBeUndefined()
   })
 
-  it('should allow the listener origin with its port', async () => {
+  it('should allow a loopback origin with the listener port', async () => {
     const { port, origin } = await resolveCorsOrigins()
 
     expect(origin(`http://127.0.0.1:${port}`)).toBe(true)
@@ -1151,7 +1151,7 @@ describe('dev server cors origins', () => {
     expect(origin('https://example.test')).toBe(false)
   })
 
-  it('should allow the origin of a listener that rebinds to the configured port', async () => {
+  it('should allow the tunnel origin of a listener that rebinds to the configured port', async () => {
     await mkdir(join(cwd, 'node_modules'))
     const [hintedPort, configuredPort] = await Promise.all([0, 1].map(async () => {
       const held = createNetServer().listen(0, '127.0.0.1')
@@ -1166,13 +1166,18 @@ describe('dev server cors origins', () => {
       devServer: { port: configuredPort, cors: defaults.devServer.cors },
     })))
     const server = createServer({
-      listenOverrides: { hostname: '127.0.0.1', showURL: false, qr: false },
+      listenOverrides: {
+        hostname: '127.0.0.1',
+        tunnel: true,
+        showURL: false,
+        qr: false,
+      },
     })
 
     await server.init()
 
     expect((server.listener.address as AddressInfo).port).toBe(configuredPort)
-    expect(nuxt!.options.devServer.cors.origin(`http://127.0.0.1:${configuredPort}`)).toBe(true)
+    expect(nuxt!.options.devServer.cors.origin('https://tunnel.example.test')).toBe(true)
   })
 })
 
