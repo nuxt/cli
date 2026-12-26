@@ -47,24 +47,24 @@ describe('help', () => {
 
       COMMANDS
 
-                 add    Add Nuxt modules and layers                                     
-        add-template    Create a new template file.                                     
-             analyze    Build Nuxt and analyze production bundle (experimental)         
-               build    Build Nuxt for production deployment                            
-             cleanup    Clean up generated Nuxt files and caches                        
-                curl    Send an HTTP request to your running Nuxt dev server            
-                 dev    Run Nuxt development server                                     
-            devtools    Enable or disable devtools in a Nuxt project                    
-                docs    Search or open the Nuxt documentation                           
-            generate    Build Nuxt and prerender all routes                             
-                info    Get information about Nuxt project                              
-              module    Manage Nuxt modules                                             
-             prepare    Prepare Nuxt for development/build                              
-             preview    Launches Nitro server for local testing after \`nuxt build\`.     
-                task    List and run Nitro tasks on your dev server                     
-                test    Run tests                                                       
-           typecheck    Runs type-checking throughout your app using \`vue-tsc\` or Golar.
-             upgrade    Upgrade Nuxt                                                    
+                 add    Add Nuxt modules and layers                                            
+        add-template    Create a new template file.                                            
+             analyze    Build Nuxt and analyze production bundle (experimental)                
+               build    Build Nuxt for production deployment                                   
+             cleanup    Clean up generated Nuxt files and caches                               
+                curl    Send an HTTP request to your running Nuxt dev server                   
+                 dev    Run Nuxt development server                                            
+            devtools    Enable or disable devtools in a Nuxt project                           
+                docs    Search or open the Nuxt documentation                                  
+            generate    Build Nuxt and prerender all routes                                    
+                info    Get information about Nuxt project                                     
+              module    Manage Nuxt modules                                                    
+             prepare    Prepare Nuxt for development/build                                     
+             preview    Launches Nitro server for local testing after \`nuxt build\`.            
+                task    List and run Nitro tasks on your dev server                            
+                test    Run tests                                                              
+           typecheck    Runs type-checking throughout your app using \`vue-tsc\`, Golar or \`tsc\`.
+             upgrade    Upgrade Nuxt                                                           
 
       Use nuxt <command> --help for more information about a command."
     `)
@@ -445,7 +445,7 @@ describe('help', () => {
 
   it('nuxt typecheck', async () => {
     expect(await usage(commands.typecheck, main)).toMatchInlineSnapshot(`
-      "Runs type-checking throughout your app using \`vue-tsc\` or Golar. (nuxt typecheck v0.0.0)
+      "Runs type-checking throughout your app using \`vue-tsc\`, Golar or \`tsc\`. (nuxt typecheck v0.0.0)
 
       USAGE nuxt typecheck [OPTIONS] [ROOTDIR]
 
@@ -458,7 +458,7 @@ describe('help', () => {
         --logLevel=<silent|info|verbose>    Specify build-time log level                                                                                     
                       --dotenv=<path>...    Path to \`.env\` file to load, relative to the root directory. Can be repeated, with later files taking precedence.
            -e, --extends=<layer-name>...    Extend from a Nuxt layer                                                                                         
-               --checker=<vue-tsc|golar>    Type checker to use                                                                                              
+           --checker=<vue-tsc|golar|tsc>    Type checker to use                                                                                              
                              -b, --build    Type-check in build mode, using TypeScript project references (detected automatically by default)                
                       --no-b, --no-build    Type-check without TypeScript project references                                                                 
                            --incremental    Reuse type information from previous runs (Default: true)                                                        

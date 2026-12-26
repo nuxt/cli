@@ -56,6 +56,8 @@ interface TypeCheckerBackend {
 }
 
 const MIN_NATIVE_TS_VERSION = '7.1'
+// installs TypeScript 7 beside an older `typescript` that other tools still need
+const NATIVE_TS_ALIAS = `@typescript/native@npm:typescript@^${MIN_NATIVE_TS_VERSION}`
 
 const GOLAR_CONFIG_FILES = [
   'golar.config.js',
@@ -145,7 +147,7 @@ const TYPE_CHECKERS: Record<TypeChecker, TypeCheckerBackend> = {
     packages: ['typescript', '@vue/content-mapper'],
     docs: 'https://www.npmjs.com/package/@vue/content-mapper',
     optInPackage: '@vue/content-mapper',
-    configNote: `Requires TypeScript ${MIN_NATIVE_TS_VERSION} or later. To keep ${styleText('cyan', 'typescript')} on an older version for other tools, install it as ${styleText('cyan', '@typescript/native')} instead: ${styleText('bold', 'npm i -D @typescript/native@npm:typescript@^7.1')}`,
+    configNote: `Requires TypeScript ${MIN_NATIVE_TS_VERSION} or later. To keep ${styleText('cyan', 'typescript')} on an older version for other tools, install it as ${styleText('cyan', '@typescript/native')} instead: ${styleText('bold', `npm i -D ${NATIVE_TS_ALIAS}`)}`,
     resolve(cwd, { cache = true } = {}) {
       const bin = resolveNativeTscBin(cwd, cache)
       const contentMapper = resolveModulePath('@vue/content-mapper', {
@@ -157,7 +159,15 @@ const TYPE_CHECKERS: Record<TypeChecker, TypeCheckerBackend> = {
         bin,
         missing: [
           ...(!bin
-            ? ['typescript']
+            ? [
+                resolveModulePath('typescript/package.json', {
+                  from: withNodePath(cwd),
+                  try: true,
+                  cache,
+                })
+                  ? NATIVE_TS_ALIAS
+                  : 'typescript',
+              ]
             : []),
           ...(!contentMapper
             ? ['@vue/content-mapper']
@@ -184,7 +194,7 @@ const CHECKER_PRIORITY = Object.keys(TYPE_CHECKERS) as TypeChecker[]
 export default defineCommand({
   meta: {
     name: 'typecheck',
-    description: 'Runs type-checking throughout your app using `vue-tsc`, Golar or TypeScript with a content mapper.',
+    description: 'Runs type-checking throughout your app using `vue-tsc`, Golar or `tsc`.',
   },
   args: {
     ...rootDirArgs,
@@ -454,8 +464,9 @@ function resolveNativeTscBin(cwd: string, cache = true): string | undefined {
     try {
       const { version } = JSON.parse(readFileSync(manifest, 'utf8')) as { version?: string }
       const [major = 0, minor = 0] = version?.split('.').map(Number) ?? []
-      if (major > 7 || (major === 7 && minor >= 1)) {
-        return resolve(dirname(manifest), 'bin/tsc')
+      const bin = resolve(dirname(manifest), 'bin/tsc')
+      if ((major > 7 || (major === 7 && minor >= 1)) && existsSync(bin)) {
+        return bin
       }
     }
     catch {}

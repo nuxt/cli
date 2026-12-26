@@ -688,6 +688,8 @@ describe('typecheck with a content mapper', () => {
       const dir = join(cwd, 'node_modules', name)
       await mkdir(dir, { recursive: true })
       await writeFile(join(dir, 'package.json'), JSON.stringify({ name, version }))
+      await mkdir(join(dir, 'bin'), { recursive: true })
+      await writeFile(join(dir, 'bin/tsc'), '')
       paths.set(name, join(dir, 'index.js'))
       paths.set(`${name}/package.json`, join(dir, 'package.json'))
       paths.set(`${name}/bin/${name}.js`, join(dir, `bin/${name}.js`))
@@ -720,6 +722,17 @@ describe('typecheck with a content mapper', () => {
     expect(exitCode).toBe(1)
     expect(output).toContain('add -D typescript @vue/content-mapper')
     expect(tinyexec).not.toHaveBeenCalled()
+  })
+
+  it('should offer TypeScript 7 as `@typescript/native` beside an older typescript', async () => {
+    await installedNative({ 'typescript': '6.0.3', '@vue/content-mapper': '1.0.0-alpha.1' })
+    answers.confirm.push(true)
+
+    await runTypecheck(['--checker=tsc'])
+
+    expect(runInstall).toHaveBeenCalledWith(expect.objectContaining({
+      dependencies: ['@typescript/native@npm:typescript@^7.1'],
+    }))
   })
 
   it('should report the content mapper as missing', async () => {

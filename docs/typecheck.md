@@ -44,7 +44,7 @@ The `typecheck` command runs [`vue-tsc`](https://github.com/vuejs/language-tools
 
 `--checker golar` runs [Golar](https://golar.dev/languages/vue/) instead of `vue-tsc`, and a `golar.config.*` file in your project makes it the default. A config file is written for you if one is missing.
 
-`--checker tsc` runs the native `tsc` of TypeScript 7.1 or later with `--runExternalCode`, which checks `.vue` files through the [`@vue/content-mapper`](https://www.npmjs.com/package/@vue/content-mapper) package, and installing that package makes it the default. Nuxt adds the `contentMappers` entry to its generated tsconfig. TypeScript is taken from the `typescript` package, or from `@typescript/native` if `typescript` is older, which lets other tools keep using TypeScript 6:
+`--checker tsc` runs the native `tsc` of TypeScript 7.1 or later with `--runExternalCode`, which checks `.vue` files through the [`@vue/content-mapper`](https://www.npmjs.com/package/@vue/content-mapper) package, and installing that package makes it the default. The package has to be listed in `contentMappers` in the tsconfig that is checked. TypeScript is taken from the `typescript` package, or from `@typescript/native` if `typescript` is older, which lets other tools keep using TypeScript 6:
 
 ```bash [Terminal]
 npm i -D @typescript/native@npm:typescript@^7.1
