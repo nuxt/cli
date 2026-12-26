@@ -152,7 +152,7 @@ afterEach(async () => {
 
 describe('typecheck checker selection', () => {
   it('should reject a checker it does not know', async () => {
-    const { output, exitCode } = await runTypecheck(['--checker=tsc'])
+    const { output, exitCode } = await runTypecheck(['--checker=unknown'])
 
     expect(exitCode).toBe(1)
     expect(output).toContain('Unknown type checker')
@@ -677,5 +677,107 @@ describe('typecheck incremental cache', () => {
       '--incremental',
     ], expect.anything())
     expect(await readFile(join(cwd, '.nuxt/cache/typecheck/checker.stamp'), 'utf8')).toBe('golar@0.1.11+@golar/vue@0.1.12')
+  })
+})
+
+describe('typecheck with a content mapper', () => {
+  /** Pretend the named packages are installed at the given versions, resolving to their real manifests. */
+  async function installedNative(packages: Record<string, string>): Promise<void> {
+    const paths = new Map<string, string>()
+    for (const [name, version] of Object.entries(packages)) {
+      const dir = join(cwd, 'node_modules', name)
+      await mkdir(dir, { recursive: true })
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ name, version }))
+      await mkdir(join(dir, 'bin'), { recursive: true })
+      await writeFile(join(dir, 'bin/tsc'), '')
+      paths.set(name, join(dir, 'index.js'))
+      paths.set(`${name}/package.json`, join(dir, 'package.json'))
+      paths.set(`${name}/bin/${name}.js`, join(dir, `bin/${name}.js`))
+    }
+    resolveModulePath.mockImplementation((id: string) => paths.get(id))
+  }
+
+  it('should run the typescript package if it is 7.1 or later', async () => {
+    await installedNative({ 'typescript': '7.1.2', '@vue/content-mapper': '1.0.0-alpha.1' })
+
+    await runTypecheck(['--checker=tsc'])
+
+    expect(tinyexec).toHaveBeenCalledWith(join(cwd, 'node_modules/typescript/bin/tsc'), ['--runExternalCode', '--noEmit'], expect.anything())
+  })
+
+  it('should fall back to `@typescript/native` if typescript is older', async () => {
+    await installedNative({ 'typescript': '6.0.3', '@typescript/native': '7.1.0', '@vue/content-mapper': '1.0.0-alpha.1' })
+
+    await runTypecheck(['--checker=tsc'])
+
+    expect(tinyexec).toHaveBeenCalledWith(join(cwd, 'node_modules/@typescript/native/bin/tsc'), expect.anything(), expect.anything())
+  })
+
+  it('should report typescript as missing if only versions before 7.1 are installed', async () => {
+    await installedNative({ 'typescript': '7.0.0', '@typescript/native': '7.0.5', '@vue/content-mapper': '1.0.0-alpha.1' })
+    tty.value = false
+
+    const { output, exitCode } = await runTypecheck(['--checker=tsc'])
+
+    expect(exitCode).toBe(1)
+    expect(output).toContain('add -D typescript @vue/content-mapper')
+    expect(tinyexec).not.toHaveBeenCalled()
+  })
+
+  it('should offer TypeScript 7 as `@typescript/native` beside an older typescript', async () => {
+    await installedNative({ 'typescript': '6.0.3', '@vue/content-mapper': '1.0.0-alpha.1' })
+    answers.confirm.push(true)
+
+    await runTypecheck(['--checker=tsc'])
+
+    expect(runInstall).toHaveBeenCalledWith(expect.objectContaining({
+      dependencies: ['@typescript/native@npm:typescript@^7.1'],
+    }))
+  })
+
+  it('should report the content mapper as missing', async () => {
+    await installedNative({ typescript: '7.1.2' })
+    answers.confirm.push(false)
+
+    await runTypecheck(['--checker=tsc'])
+
+    expect(runInstall).not.toHaveBeenCalled()
+    expect(tinyexec).not.toHaveBeenCalled()
+  })
+
+  it('should build with project references', async () => {
+    await installedNative({ 'typescript': '7.1.2', '@vue/content-mapper': '1.0.0-alpha.1' })
+
+    await runTypecheck(['--checker=tsc', '--build'])
+
+    expect(tinyexec).toHaveBeenCalledWith(expect.anything(), ['-b', '--runExternalCode', '--noEmit'], expect.anything())
+  })
+
+  it('should not size the heap', async () => {
+    await installedNative({ 'typescript': '7.1.2', '@vue/content-mapper': '1.0.0-alpha.1' })
+
+    await runTypecheck(['--checker=tsc'])
+
+    expect(tinyexec).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.not.objectContaining({
+      nodeOptions: expect.objectContaining({
+        env: expect.anything(),
+      }),
+    }))
+  })
+
+  it('should be preferred over vue-tsc when the content mapper is installed', async () => {
+    await installedNative({ 'typescript': '7.1.2', '@vue/content-mapper': '1.0.0-alpha.1', 'vue-tsc': '3.3.10' })
+
+    await runTypecheck()
+
+    expect(tinyexec).toHaveBeenCalledWith(expect.stringContaining('bin/tsc'), expect.arrayContaining(['--runExternalCode']), expect.anything())
+  })
+
+  it('should leave vue-tsc the default without the content mapper', async () => {
+    await installedNative({ 'typescript': '7.1.2', 'vue-tsc': '3.3.10' })
+
+    await runTypecheck()
+
+    expect(tinyexec).toHaveBeenCalledWith(expect.stringContaining('vue-tsc'), ['--noEmit'], expect.anything())
   })
 })

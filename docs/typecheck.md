@@ -10,11 +10,11 @@ links:
 
 <!--typecheck-cmd-->
 ```bash [Terminal]
-npx nuxt typecheck [ROOTDIR] [--cwd=<directory>] [--logLevel=<silent|info|verbose>] [--dotenv=<path>...] [-e, --extends=<layer-name>...] [--checker=<vue-tsc|golar>] [-b, --build] [--incremental]
+npx nuxt typecheck [ROOTDIR] [--cwd=<directory>] [--logLevel=<silent|info|verbose>] [--dotenv=<path>...] [-e, --extends=<layer-name>...] [--checker=<vue-tsc|golar|tsc>] [-b, --build] [--incremental]
 ```
 <!--/typecheck-cmd-->
 
-The `typecheck` command runs [`vue-tsc`](https://github.com/vuejs/language-tools/tree/master/packages/tsc) or [Golar](https://golar.dev/languages/vue/) to check types throughout your app. If neither is installed you are offered the install command for your package manager.
+The `typecheck` command runs [`vue-tsc`](https://github.com/vuejs/language-tools/tree/master/packages/tsc), [Golar](https://golar.dev/languages/vue/) or TypeScript 7's `tsc` with a content mapper to check types throughout your app. If none of them is installed you are offered the install command for your package manager.
 
 ## Arguments
 
@@ -33,7 +33,7 @@ The `typecheck` command runs [`vue-tsc`](https://github.com/vuejs/language-tools
 | `--logLevel=<silent\|info\|verbose>` |         | Specify build-time log level                                                                                      |
 | `--dotenv=<path>...`                 |         | Path to `.env` file to load, relative to the root directory. Can be repeated, with later files taking precedence. |
 | `-e, --extends=<layer-name>...`      |         | Extend from a Nuxt layer                                                                                          |
-| `--checker=<vue-tsc\|golar>`         |         | Type checker to use                                                                                               |
+| `--checker=<vue-tsc\|golar\|tsc>`    |         | Type checker to use                                                                                               |
 | `-b, --build`                        |         | Type-check in build mode, using TypeScript project references (detected automatically by default)                 |
 | `--no-build`                         |         | Type-check without TypeScript project references                                                                  |
 | `--incremental`                      | `true`  | Reuse type information from previous runs                                                                         |
@@ -43,6 +43,12 @@ The `typecheck` command runs [`vue-tsc`](https://github.com/vuejs/language-tools
 ## Type checkers
 
 `--checker golar` runs [Golar](https://golar.dev/languages/vue/) instead of `vue-tsc`, and a `golar.config.*` file in your project makes it the default. A config file is written for you if one is missing.
+
+`--checker tsc` runs the native `tsc` of TypeScript 7.1 or later with `--runExternalCode`, which checks `.vue` files through the [`@vue/content-mapper`](https://www.npmjs.com/package/@vue/content-mapper) package, and installing that package makes it the default. The package has to be listed in `contentMappers` in the tsconfig that is checked. TypeScript is taken from the `typescript` package, or from `@typescript/native` if `typescript` is older, which lets other tools keep using TypeScript 6:
+
+```bash [Terminal]
+npm i -D @typescript/native@npm:typescript@^7.1
+```
 
 ## Build mode
 

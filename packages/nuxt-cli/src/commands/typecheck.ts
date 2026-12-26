@@ -25,7 +25,7 @@ import { createSpinner } from '../utils/spinner'
 import { discardBuildInfo, resolveCacheKey, resolveIncrementalArgs } from '../utils/typecheck-cache'
 import { dotEnvArgs, extendsArgs, logLevelArgs, rootDirArgs } from './_shared'
 
-type TypeChecker = 'vue-tsc' | 'golar'
+type TypeChecker = 'vue-tsc' | 'golar' | 'tsc'
 
 interface TypeCheckerSetup {
   checker: TypeChecker
@@ -44,6 +44,8 @@ interface TypeCheckerBackend {
   docs?: string
   /** Config files whose presence makes this checker the preferred one. */
   configFiles?: readonly string[]
+  /** A package whose presence makes this checker the preferred one. */
+  optInPackage?: string
   /** Extra note shown alongside install instructions in non-interactive mode. */
   configNote?: string
   resolve: (cwd: string, options?: { cache?: boolean }) => ResolvedTypeChecker
@@ -52,6 +54,10 @@ interface TypeCheckerBackend {
   cachePackages: (cwd: string, bin: string) => Array<string | undefined>
   ensureConfig?: (cwd: string) => Promise<void>
 }
+
+const MIN_NATIVE_TS_VERSION = '7.1'
+// installs TypeScript 7 beside an older `typescript` that other tools still need
+const NATIVE_TS_ALIAS = `@typescript/native@npm:typescript@^${MIN_NATIVE_TS_VERSION}`
 
 const GOLAR_CONFIG_FILES = [
   'golar.config.js',
@@ -135,6 +141,52 @@ const TYPE_CHECKERS: Record<TypeChecker, TypeCheckerBackend> = {
     ],
     ensureConfig: ensureGolarConfig,
   },
+  'tsc': {
+    label: 'TypeScript (content mapper)',
+    hint: 'TypeScript 7\'s native tsc checking .vue files through @vue/content-mapper',
+    packages: ['typescript', '@vue/content-mapper'],
+    docs: 'https://www.npmjs.com/package/@vue/content-mapper',
+    optInPackage: '@vue/content-mapper',
+    configNote: `Requires TypeScript ${MIN_NATIVE_TS_VERSION} or later. To keep ${styleText('cyan', 'typescript')} on an older version for other tools, install it as ${styleText('cyan', '@typescript/native')} instead: ${styleText('bold', `npm i -D ${NATIVE_TS_ALIAS}`)}`,
+    resolve(cwd, { cache = true } = {}) {
+      const bin = resolveNativeTscBin(cwd, cache)
+      const contentMapper = resolveModulePath('@vue/content-mapper', {
+        from: withNodePath(cwd),
+        try: true,
+        cache,
+      })
+      return {
+        bin,
+        missing: [
+          ...(!bin
+            ? [
+                resolveModulePath('typescript/package.json', {
+                  from: withNodePath(cwd),
+                  try: true,
+                  cache,
+                })
+                  ? NATIVE_TS_ALIAS
+                  : 'typescript',
+              ]
+            : []),
+          ...(!contentMapper
+            ? ['@vue/content-mapper']
+            : []),
+        ],
+      }
+    },
+    // `--runExternalCode` is required to run content mappers, and `-b` must be the first argument.
+    args: supportsProjects => supportsProjects
+      ? ['-b', '--runExternalCode', '--noEmit']
+      : ['--runExternalCode', '--noEmit'],
+    cachePackages: (cwd, bin) => [
+      bin,
+      resolveModulePath('@vue/content-mapper', {
+        from: withNodePath(cwd),
+        try: true,
+      }),
+    ],
+  },
 }
 
 const CHECKER_PRIORITY = Object.keys(TYPE_CHECKERS) as TypeChecker[]
@@ -142,7 +194,7 @@ const CHECKER_PRIORITY = Object.keys(TYPE_CHECKERS) as TypeChecker[]
 export default defineCommand({
   meta: {
     name: 'typecheck',
-    description: 'Runs type-checking throughout your app using `vue-tsc` or Golar.',
+    description: 'Runs type-checking throughout your app using `vue-tsc`, Golar or `tsc`.',
   },
   args: {
     ...rootDirArgs,
@@ -379,7 +431,7 @@ async function resolveTypeChecker(cwd: string, preferred?: TypeChecker): Promise
 }
 
 function detectCheckerPriority(cwd: string): TypeChecker[] {
-  const configured = CHECKER_PRIORITY.filter(checker => hasCheckerConfig(checker, cwd))
+  const configured = CHECKER_PRIORITY.filter(checker => isCheckerOptedIn(checker, cwd))
   return [
     ...configured,
     ...CHECKER_PRIORITY.filter(checker => !configured.includes(checker)),
@@ -388,6 +440,38 @@ function detectCheckerPriority(cwd: string): TypeChecker[] {
 
 function hasCheckerConfig(checker: TypeChecker, cwd: string) {
   return TYPE_CHECKERS[checker].configFiles?.some(file => existsSync(resolve(cwd, file))) ?? false
+}
+
+function isCheckerOptedIn(checker: TypeChecker, cwd: string) {
+  const { optInPackage } = TYPE_CHECKERS[checker]
+  return hasCheckerConfig(checker, cwd) || (!!optInPackage && !!resolveModulePath(optInPackage, {
+    from: withNodePath(cwd),
+    try: true,
+  }))
+}
+
+/** The `bin/tsc` of the `typescript` package if it is TypeScript 7.1 or later, else of `@typescript/native`. */
+function resolveNativeTscBin(cwd: string, cache = true): string | undefined {
+  for (const name of ['typescript', '@typescript/native']) {
+    const manifest = resolveModulePath(`${name}/package.json`, {
+      from: withNodePath(cwd),
+      try: true,
+      cache,
+    })
+    if (!manifest) {
+      continue
+    }
+    try {
+      const { version } = JSON.parse(readFileSync(manifest, 'utf8')) as { version?: string }
+      const [major = 0, minor = 0] = version?.split('.').map(Number) ?? []
+      const bin = resolve(dirname(manifest), 'bin/tsc')
+      if ((major > 7 || (major === 7 && minor >= 1)) && existsSync(bin)) {
+        return bin
+      }
+    }
+    catch {}
+  }
+  return undefined
 }
 
 function resolveGolarBin(cwd: string, cache = true): string | undefined {
