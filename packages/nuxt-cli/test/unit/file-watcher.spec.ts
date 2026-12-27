@@ -1,10 +1,31 @@
-import { existsSync } from 'node:fs'
+import type { FSWatcher } from 'node:fs'
+import { Buffer } from 'node:buffer'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, openSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
+import { join } from 'pathe'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { FileChangeTracker, getLocalLayerDirs } from '../../src/dev/config-watcher'
+import { createConfigWatcher, FileChangeTracker, getLocalLayerDirs } from '../../src/dev/config-watcher'
+
+const watchers = new Map<string, FSWatcher>()
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...fs,
+    openSync: vi.fn(fs.openSync),
+    statSync: vi.fn(fs.statSync),
+    watch: (dir: string) => {
+      const watcher = fs.watch(dir)
+      watchers.set(dir, watcher)
+      return watcher
+    },
+  }
+})
 
 describe('fileWatcher', () => {
   let tempDir: string
@@ -23,6 +44,10 @@ describe('fileWatcher', () => {
   })
 
   afterEach(async () => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.clearAllMocks()
+    watchers.clear()
     if (existsSync(tempDir)) {
       await rm(tempDir, { recursive: true, force: true })
     }
@@ -53,6 +78,31 @@ describe('fileWatcher', () => {
     expect(fileWatcher.shouldEmitChange(testSubdirFile)).toBe(false)
     expect(fileWatcher.shouldEmitChange(tempDir)).toBe(false)
     expect(fileWatcher.shouldEmitChange(tempSubdir)).toBe(false)
+  })
+
+  it('filters entries before stat and open at every level when priming', async () => {
+    const ignored = join(tempSubdir, 'ignored')
+    await writeFile(testFile, 'root')
+    await writeFile(testSubdirFile, 'nested')
+    await writeFile(ignored, 'unrelated')
+
+    fileWatcher.prime(tempDir, true, name => name !== 'ignored')
+    expect(openSync).toHaveBeenCalledWith(testSubdirFile, 'r')
+    expect(statSync).not.toHaveBeenCalledWith(ignored)
+    expect(openSync).not.toHaveBeenCalledWith(ignored, 'r')
+    expect(fileWatcher.shouldEmitChange(testFile)).toBe(false)
+    expect(fileWatcher.shouldEmitChange(testSubdirFile)).toBe(false)
+    expect(fileWatcher.shouldEmitChange(ignored)).toBe(true)
+  })
+
+  it('propagates filter errors from nested directories', async () => {
+    await writeFile(testSubdirFile, 'nested')
+    expect(() => fileWatcher.prime(tempDir, true, (name) => {
+      if (name === 'test-subdir-config.js') {
+        throw new Error('filter failed')
+      }
+      return true
+    })).toThrow('filter failed')
   })
 
   it('should return true for first check of nested files if primed in non-recursive mode', async () => {
@@ -187,6 +237,207 @@ describe('fileWatcher', () => {
     await utimes(testFile, new Date(now), new Date(now + 1000))
 
     expect(fileWatcher.shouldEmitChange(testFile)).toBe(true)
+  })
+
+  describe('createConfigWatcher', () => {
+    const restart = vi.fn()
+    const reload = vi.fn()
+
+    function withWatcher(run: () => void, dotenvFileName?: string | string[]) {
+      vi.useFakeTimers()
+      const close = createConfigWatcher(tempDir, dotenvFileName, restart, reload, [tempSubdir])
+      try {
+        run()
+      }
+      finally {
+        close()
+      }
+    }
+
+    // Emit synchronously so these checks do not depend on platform-specific fs.watch timing.
+    function notify(dir: string, file: string) {
+      watchers.get(dir)!.emit('change', 'rename', file)
+      vi.runOnlyPendingTimers()
+    }
+
+    function touch(dir: string, file: string) {
+      utimesSync(join(dir, file), new Date(), new Date(Date.now() + 1000))
+      notify(dir, file)
+    }
+
+    it('ignores mtime-only changes and reloads changed root and layer configs', () => {
+      writeFileSync(join(tempDir, 'nuxt.config.ts'), 'original')
+      withWatcher(() => {
+        touch(tempDir, 'nuxt.config.ts')
+        expect(reload).not.toHaveBeenCalled()
+
+        const configs = [
+          [tempDir, 'nuxt.config.ts'],
+          [tempDir, '.nuxtignore'],
+          [tempDir, '.nuxtrc'],
+          [tempSubdir, 'nuxt.config.ts'],
+        ] as const
+        for (const [dir, file] of configs) {
+          writeFileSync(join(dir, file), 'changed')
+          notify(dir, file)
+          expect(reload).toHaveBeenCalledWith(join(dir, file))
+        }
+        expect(restart).not.toHaveBeenCalled()
+      })
+    })
+
+    it.each([
+      { names: '.env' },
+      {
+        names: ['.env.local', '.env.test'],
+      },
+    ])('only restarts for root dotenv files ($names)', ({ names }) => {
+      const files = [names].flat()
+      for (const file of files) {
+        writeFileSync(join(tempDir, file), 'original')
+      }
+      withWatcher(() => {
+        for (const file of files) {
+          touch(tempDir, file)
+        }
+        expect(restart).not.toHaveBeenCalled()
+
+        for (const file of files) {
+          for (const dir of [tempSubdir, tempDir]) {
+            writeFileSync(join(dir, file), 'changed')
+            notify(dir, file)
+          }
+        }
+        expect(restart.mock.calls.map(([path]) => path)).toEqual(files.map(file => join(tempDir, file)))
+        expect(reload).not.toHaveBeenCalled()
+      }, names)
+    })
+
+    it('reloads configs in existing and newly created .config directories', () => {
+      const existing = join(tempDir, '.config')
+      const created = join(tempSubdir, '.config')
+      mkdirSync(existing)
+      writeFileSync(join(existing, 'nuxt.config.ts'), 'original')
+      withWatcher(() => {
+        touch(existing, 'nuxt.config.ts')
+        expect(reload).not.toHaveBeenCalled()
+
+        mkdirSync(created)
+        notify(tempSubdir, '.config')
+        for (const dir of [existing, created]) {
+          const file = join(dir, 'nuxt.config.ts')
+          writeFileSync(file, 'changed')
+          notify(dir, 'nuxt.config.ts')
+          expect(reload).toHaveBeenCalledWith(file)
+        }
+      })
+    })
+
+    it('cancels pending root, layer and .config changes on close', () => {
+      mkdirSync(join(tempDir, '.config'))
+      withWatcher(() => {
+        for (const [dir, watcher] of watchers) {
+          writeFileSync(join(dir, 'nuxt.config.ts'), 'changed')
+          watcher.emit('change', 'change', 'nuxt.config.ts')
+        }
+        expect(vi.getTimerCount()).toBe(3)
+      })
+      expect(vi.getTimerCount()).toBe(0)
+      vi.runOnlyPendingTimers()
+      expect(reload).not.toHaveBeenCalled()
+    })
+
+    it('never opens or debounces unrelated files in the root, layers or .config', () => {
+      const configDir = join(tempDir, '.config')
+      mkdirSync(configDir)
+      const ignored = [
+        [tempDir, 'app.db'],
+        [tempDir, 'app.db-shm'],
+        [tempSubdir, 'app.db-wal'],
+        [tempSubdir, '.env'],
+        [configDir, 'app.db-shm'],
+        [configDir, 'nuxt.ts'],
+        [configDir, 'debug.log'],
+      ] as const
+      for (const [dir, file] of ignored) {
+        writeFileSync(join(dir, file), 'unrelated')
+      }
+      const shouldEmitChange = vi.spyOn(FileChangeTracker.prototype, 'shouldEmitChange')
+      withWatcher(() => {
+        expect(openSync).not.toHaveBeenCalled()
+        for (const [dir, file] of ignored) {
+          const watcher = watchers.get(dir)!
+          watcher.emit('change', 'change', file)
+          watcher.emit('change', 'change', null)
+          watcher.emit('change', 'change', Buffer.from('nuxt.config.ts'))
+        }
+        expect(vi.getTimerCount()).toBe(0)
+        vi.runOnlyPendingTimers()
+        expect(shouldEmitChange).not.toHaveBeenCalled()
+        expect(openSync).not.toHaveBeenCalled()
+      })
+    })
+  })
+
+  it.skipIf(process.platform === 'win32').each(['prime', 'change'])('preserves SQLite WAL locks during %s', async (phase) => {
+    const path = join(tempDir, 'app.db')
+    const start = () => createConfigWatcher(tempDir, '.env', vi.fn(), vi.fn())
+    const changed = vi.fn()
+    let close: (() => void) | undefined
+    let db: DatabaseSync | undefined
+    try {
+      if (phase === 'change') {
+        vi.useFakeTimers()
+        close = start()
+        watchers.get(tempDir)!.on('change', changed)
+      }
+
+      db = new DatabaseSync(path)
+      db.exec('PRAGMA journal_mode = WAL; CREATE TABLE entries (id INTEGER PRIMARY KEY); INSERT INTO entries VALUES (1)')
+      if (phase === 'prime') {
+        close = start()
+      }
+      else {
+        // macOS may coalesce creation events. Touch both files without opening them until fs.watch sees both.
+        await vi.waitFor(() => {
+          utimesSync(path, new Date(), new Date())
+          utimesSync(`${path}-shm`, new Date(), new Date())
+          expect(changed).toHaveBeenCalledWith(expect.any(String), 'app.db')
+          expect(changed).toHaveBeenCalledWith(expect.any(String), 'app.db-shm')
+        })
+        vi.runOnlyPendingTimers()
+      }
+
+      // Closing an unrelated descriptor for the database releases this process's POSIX locks.
+      expect(existsSync(`${path}-wal`)).toBe(true)
+      execFileSync(process.execPath, ['--input-type=module', '-', path], {
+        input: `
+          import { DatabaseSync } from 'node:sqlite'
+          const db = new DatabaseSync(process.argv[2])
+          try { db.exec('INSERT INTO entries VALUES (2)') }
+          finally { db.close() }
+        `,
+        stdio: 'pipe',
+        timeout: 3000,
+      })
+      expect(existsSync(`${path}-wal`)).toBe(true)
+      db.exec('INSERT INTO entries VALUES (3)')
+      const reader = new DatabaseSync(path)
+      try {
+        expect(reader.prepare('SELECT id FROM entries ORDER BY id').all()).toEqual([
+          { id: 1 },
+          { id: 2 },
+          { id: 3 },
+        ])
+      }
+      finally {
+        reader.close()
+      }
+    }
+    finally {
+      close?.()
+      db?.close()
+    }
   })
 })
 

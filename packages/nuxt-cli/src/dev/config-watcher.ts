@@ -89,24 +89,42 @@ export class FileChangeTracker {
     }
   }
 
-  prime(filePath: string, recursive: boolean = false): void {
+  /** The optional filter applies to directory entry names at each depth. */
+  prime(filePath: string, recursive: boolean = false, filter?: (name: string) => boolean): void {
     const resolved = resolve(filePath)
     const stat = statSync(resolved)
     this.entries.set(resolved, trackFile(resolved, stat))
-    if (stat.isDirectory()) {
-      const entries = readdirSync(resolved)
+    if (!stat.isDirectory()) {
+      return
+    }
+
+    const primeEntries = (dir: string, entries: string[]) => {
       for (const entry of entries) {
-        const fullPath = resolve(resolved, entry)
-        try {
-          const stats = statSync(fullPath)
-          this.entries.set(fullPath, trackFile(fullPath, stats))
-          if (recursive && stats.isDirectory()) {
-            this.prime(fullPath, recursive)
-          }
+        if (filter && !filter(entry)) {
+          continue
         }
-        catch {}
+        const fullPath = resolve(dir, entry)
+        let stats: Stats
+        try {
+          stats = statSync(fullPath)
+        }
+        catch {
+          continue
+        }
+        this.entries.set(fullPath, trackFile(fullPath, stats))
+        if (recursive && stats.isDirectory()) {
+          let children: string[]
+          try {
+            children = readdirSync(fullPath)
+          }
+          catch {
+            continue
+          }
+          primeEntries(fullPath, children)
+        }
       }
     }
+    primeEntries(resolved, readdirSync(resolved))
   }
 }
 
@@ -131,7 +149,7 @@ export function createConfigWatcher(cwd: string, dotenvFileName: string | string
 
   // Only the root restarts on dotenv changes.
   const closers = [
-    watchConfigDir(cwd, onReload, (file, path) => dotenvFileNames.has(file) && onRestart(path)),
+    watchConfigDir(cwd, onReload, { fileNames: dotenvFileNames, onRestart }),
     ...layerDirs.map(dir => watchConfigDir(dir, onReload)),
   ]
 
@@ -167,57 +185,56 @@ export function perFile(handler: (file: string) => void, delay = 30): { listener
   }
 }
 
-function watchConfigDir(dir: string, onReload: (path: string) => void, onFile?: (file: string, path: string) => void) {
-  const fileWatcher = new FileChangeTracker()
-  fileWatcher.prime(dir)
-  const watcher = watch(dir)
-  let configDirWatcher = existsSync(join(dir, '.config'))
-    ? createConfigDirWatcher(dir, onReload)
-    : undefined
-
-  const { listener, cancel } = perFile((file) => {
-    if (!fileWatcher.shouldEmitChange(resolve(dir, file))) {
-      return
+function watchConfigDir(dir: string, onReload: (path: string) => void, dotenv?: { fileNames: Set<string>, onRestart: (path: string) => void }) {
+  const filter = (file: string) => RESTART_RE.test(file) || file === '.config' || !!dotenv?.fileNames.has(file)
+  let configDirWatcher: (() => void) | undefined
+  const close = watchFiles(dir, filter, (file, path) => {
+    if (dotenv?.fileNames.has(file)) {
+      dotenv.onRestart(path)
     }
 
-    onFile?.(file, resolve(dir, file))
-
     if (RESTART_RE.test(file)) {
-      onReload(resolve(dir, file))
+      onReload(path)
     }
 
     if (file === '.config') {
       configDirWatcher ||= createConfigDirWatcher(dir, onReload)
     }
   })
-  watcher.on('change', listener)
+  if (existsSync(join(dir, '.config'))) {
+    configDirWatcher = createConfigDirWatcher(dir, onReload)
+  }
 
   return () => {
-    cancel()
-    watcher.close()
+    close()
     configDirWatcher?.()
   }
 }
 
 function createConfigDirWatcher(cwd: string, onReload: (path: string) => void) {
-  const configDir = join(cwd, '.config')
+  return watchFiles(join(cwd, '.config'), file => RESTART_RE.test(file), (_, path) => onReload(path))
+}
+
+function watchFiles(dir: string, filter: (name: string) => boolean, onChange: (file: string, path: string) => void) {
   const fileWatcher = new FileChangeTracker()
-
-  fileWatcher.prime(configDir)
-  const configDirWatcher = watch(configDir)
+  // Opening and closing unrelated files can release process-wide POSIX locks (e.g. SQLite).
+  fileWatcher.prime(dir, false, filter)
+  const watcher = watch(dir)
   const { listener, cancel } = perFile((file) => {
-    if (!fileWatcher.shouldEmitChange(resolve(configDir, file))) {
-      return
-    }
-
-    if (RESTART_RE.test(file)) {
-      onReload(resolve(configDir, file))
+    const path = resolve(dir, file)
+    if (fileWatcher.shouldEmitChange(path)) {
+      onChange(file, path)
     }
   })
-  configDirWatcher.on('change', listener)
+  watcher.on('change', (event, file) => {
+    if (typeof file !== 'string' || !filter(file)) {
+      return
+    }
+    listener(event, file)
+  })
 
   return () => {
     cancel()
-    configDirWatcher.close()
+    watcher.close()
   }
 }
