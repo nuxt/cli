@@ -4,14 +4,15 @@ import { existsSync, readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import process from 'node:process'
-
 import { styleText } from 'node:util'
+
 import v8 from 'node:v8'
 import { cancel, confirm, isCancel, select } from '@clack/prompts'
 import { defineCommand } from 'citty'
+import { parseJSONC } from 'confbox/jsonc'
 import { resolveModulePath } from 'exsolve'
 import { dirname, resolve } from 'pathe'
-import { readPackageJSON, readTSConfig } from 'pkg-types'
+import { readPackageJSON, readTSConfig, resolveTSConfig } from 'pkg-types'
 import { hasTTY } from 'std-env'
 import { x } from 'tinyexec'
 
@@ -190,9 +191,10 @@ export default defineCommand({
     const { writeTypes, writeTypesInChild } = await import('../utils/write-types')
     reportProgramStatus({ state: 'working', message: 'Generating types' })
     let tsConfig: TSConfig
+    let tsConfigUnreadable = false
     try {
-      ;[tsConfig] = await Promise.all([
-        readTSConfig(cwd).catch(() => ({} as TSConfig)),
+      const [loaded] = await Promise.all([
+        readTypecheckConfig(cwd),
         (hasOverrides ? writeTypes : writeTypesInChild)({
           cwd,
           dotenv: ctx.args.dotenv,
@@ -203,6 +205,8 @@ export default defineCommand({
           },
         }),
       ])
+      tsConfig = loaded.config
+      tsConfigUnreadable = loaded.unreadable
     }
     catch (error) {
       reportProgramStatus({
@@ -212,7 +216,10 @@ export default defineCommand({
       throw error
     }
 
-    const useProjectReferences = ctx.args.build ?? supportsProjectReferences(tsConfig)
+    // An unreadable solution-style config used to look like "no references",
+    // so vue-tsc checked `"files": []` and reported success. Build mode lets
+    // the checker read the referenced projects, or fail visibly.
+    const useProjectReferences = ctx.args.build ?? (tsConfigUnreadable || supportsProjectReferences(tsConfig))
 
     if (ctx.args.build === undefined && !useProjectReferences && hasNuxtProjectReferences(tsConfig)) {
       logger.warn(`Your ${styleText('cyan', 'tsconfig.json')} references Nuxt's generated project configs but also includes source files of its own, so type-checking will not run in build mode. Add ${styleText('cyan', '"files": []')} to your ${styleText('cyan', 'tsconfig.json')}, or pass ${styleText('cyan', '--build')} to override.`)
@@ -343,6 +350,41 @@ function resolveCheckerHeap(): { limit: number, nodeOptions?: string } {
   return limit > defaultLimit
     ? withLimit(limit)
     : { limit: defaultLimit }
+}
+
+/**
+ * Read the project tsconfig for build-mode detection.
+ *
+ * `readTSConfig` rejects trailing commas, which TypeScript accepts. If that
+ * happens, parse the file as JSONC before treating the config as missing.
+ * A missing file still falls back to an empty config. A file that exists and
+ * cannot be parsed is reported as unreadable.
+ */
+async function readTypecheckConfig(cwd: string): Promise<{ config: TSConfig, unreadable: boolean }> {
+  try {
+    return { config: await readTSConfig(cwd), unreadable: false }
+  }
+  catch (error) {
+    let path: string
+    try {
+      path = await resolveTSConfig(cwd)
+    }
+    catch {
+      return { config: {} as TSConfig, unreadable: false }
+    }
+
+    try {
+      const parsed = parseJSONC<TSConfig>(readFileSync(path, 'utf8'), { allowTrailingComma: true })
+      return { config: parsed ?? {} as TSConfig, unreadable: false }
+    }
+    catch {
+      const message = error instanceof Error
+        ? error.message
+        : String(error)
+      logger.warn(`Failed to read ${styleText('cyan', path)}: ${message}`)
+      return { config: {} as TSConfig, unreadable: true }
+    }
+  }
 }
 
 /**

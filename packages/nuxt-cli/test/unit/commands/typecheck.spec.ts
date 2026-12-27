@@ -254,6 +254,36 @@ describe('typecheck build mode', () => {
     expect(tinyexec).toHaveBeenCalledWith(expect.anything(), ['-b', '--noEmit'], expect.anything())
   })
 
+  it('should use project references when tsconfig.json has a trailing comma', async () => {
+    await writeFile(join(cwd, 'tsconfig.json'), `{
+      "files": [],
+      "references": [
+        { "path": "./.nuxt/tsconfig.app.json" },
+      ],
+    }`)
+
+    await runTypecheck()
+
+    expect(tinyexec).toHaveBeenCalledWith(expect.anything(), ['-b', '--noEmit'], expect.anything())
+  })
+
+  it('should fall back to build mode when tsconfig.json cannot be parsed', async () => {
+    await writeFile(join(cwd, 'tsconfig.json'), '{')
+
+    const { output } = await runTypecheck()
+
+    expect(output).toContain('Failed to read')
+    expect(tinyexec).toHaveBeenCalledWith(expect.anything(), ['-b', '--noEmit'], expect.anything())
+  })
+
+  it('should respect --no-build when tsconfig.json cannot be parsed', async () => {
+    await writeFile(join(cwd, 'tsconfig.json'), '{')
+
+    await runTypecheck(['--no-build'])
+
+    expect(tinyexec).toHaveBeenCalledWith(expect.anything(), ['--noEmit'], expect.anything())
+  })
+
   it('should warn when a tsconfig references nuxt projects but has files of its own', async () => {
     await writeFile(join(cwd, 'tsconfig.json'), JSON.stringify({
       include: ['src'],
