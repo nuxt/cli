@@ -215,6 +215,22 @@ describe('upgrade install', () => {
     }))
   })
 
+  it('should upgrade the rsbuild builder along with nuxt', async () => {
+    await writeProject({
+      'package.json': JSON.stringify({
+        name: 'app',
+        dependencies: { nuxt: '^4.0.0' },
+        devDependencies: { '@nuxt/rsbuild-builder': '^4.0.0' },
+      }),
+    })
+
+    await runUpgrade()
+
+    expect(runInstall).toHaveBeenCalledWith(expect.objectContaining({
+      dependencies: ['nuxt@latest', '@nuxt/rsbuild-builder@latest'],
+    }))
+  })
+
   it('should stop when the install fails', async () => {
     runInstall.mockResolvedValue({
       ...installed,

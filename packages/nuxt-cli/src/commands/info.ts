@@ -121,6 +121,8 @@ export default defineCommand({
       '@nuxt/vite-builder',
       'webpack',
       '@nuxt/webpack-builder',
+      'rsbuild',
+      '@nuxt/rsbuild-builder',
       'rspack',
       '@nuxt/rspack-builder',
     ].includes(builder)
