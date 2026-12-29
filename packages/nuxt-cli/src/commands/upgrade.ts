@@ -254,6 +254,7 @@ export default defineCommand({
       '@nuxt/schema',
       '@nuxt/vite-builder',
       '@nuxt/webpack-builder',
+      '@nuxt/rsbuild-builder',
       '@nuxt/rspack-builder',
     ]
 

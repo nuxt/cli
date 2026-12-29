@@ -210,6 +210,18 @@ describe('devProgress', () => {
       vi.useRealTimers()
     })
 
+    it('should not name an internal rsbuild hook', () => {
+      vi.useFakeTimers()
+      const { progress, callHook, enter } = attach()
+
+      callHook('build:before')
+      enter('rsbuild:config')
+      vi.advanceTimersByTime(1500)
+
+      expect(progress.snapshot.message).toBe('Bundling app')
+      vi.useRealTimers()
+    })
+
     it('should name a hook that outlasts its phase label', () => {
       vi.useFakeTimers()
       const { progress, enter, leave } = attach()

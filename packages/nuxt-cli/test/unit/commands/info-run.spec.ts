@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import process from 'node:process'
 
@@ -100,6 +100,15 @@ describe('info command', () => {
     for (const row of table.trim().split('\n')) {
       expect(output).toContain(row)
     }
+  })
+
+  it.each(['rsbuild', '@nuxt/rsbuild-builder'])('should name the Rsbuild builder from `%s`', async (builder) => {
+    await writeFile(join(cwd, 'package.json'), JSON.stringify({ name: 'app', private: true }))
+    await writeFile(join(cwd, 'nuxt.config.mjs'), `export default { builder: '${builder}' }`)
+    await mkdir(join(cwd, 'node_modules/@rsbuild/core'), { recursive: true })
+    await writeFile(join(cwd, 'node_modules/@rsbuild/core/package.json'), JSON.stringify({ name: '@rsbuild/core', version: '2.3.10' }))
+
+    expect((await runInfoJSON()).builder).toBe('rsbuild@2.3.10')
   })
 
   // Versions are declared so the fixtures resolve one even where nothing is installed.

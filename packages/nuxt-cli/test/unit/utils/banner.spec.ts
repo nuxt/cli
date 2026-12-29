@@ -12,6 +12,7 @@ vi.mock('std-env', async importOriginal => ({
 const VERSIONS: Record<string, string> = {
   'webpack': '5.99.0',
   '@rspack/core': '1.3.0',
+  '@rsbuild/core': '2.3.10',
   'nuxt': '4.4.6',
   'nitropack': '2.13.4',
   'nitro': '3.0.0',
@@ -86,6 +87,9 @@ vi.mock('../../../src/utils/pkg', () => ({
     if (pkg === '@rspack/core' && !options?.via?.includes('@nuxt/rspack-builder')) {
       return ''
     }
+    if (pkg === '@rsbuild/core' && !options?.via?.includes('@nuxt/rsbuild-builder')) {
+      return ''
+    }
     return CWD_VERSIONS[cwd]?.[pkg] ?? VERSIONS[pkg] ?? ''
   }),
   getProjectPkgJSON: vi.fn(() => null),
@@ -116,6 +120,10 @@ describe('getBuilder', () => {
 
   it('resolves rspack version via @nuxt/rspack-builder', () => {
     expect(getBuilder('/any', 'rspack')).toEqual({ name: 'Rspack', version: '1.3.0' })
+  })
+
+  it.each(['rsbuild', '@nuxt/rsbuild-builder'] as const)('resolves rsbuild version via @nuxt/rsbuild-builder for `%s`', (builder) => {
+    expect(getBuilder('/any', builder)).toEqual({ name: 'Rsbuild', version: '2.3.10' })
   })
 })
 

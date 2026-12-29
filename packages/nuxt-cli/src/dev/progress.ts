@@ -47,6 +47,7 @@ const HOOK_PHASES: Record<string, string> = {
   'build:before': 'bundle',
   'vite:serverCreated': 'bundle',
   'webpack:compile': 'bundle',
+  'rsbuild:compile': 'bundle',
   'nitro:build:before': 'server',
 }
 
@@ -148,6 +149,7 @@ const INTERNAL_HOOK_NAMESPACES = new Set([
   'vite',
   'webpack',
   'rspack',
+  'rsbuild',
 ])
 
 /**

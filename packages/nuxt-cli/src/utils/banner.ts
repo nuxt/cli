@@ -9,6 +9,14 @@ import { getServerBuilderName } from './server-build'
 
 export function getBuilder(cwd: string, builder: Exclude<NuxtOptions['builder'] | NuxtConfig['builder'], NuxtBuilder>): { name: string, version: string, provider?: { name: string, version: string } } {
   switch (builder) {
+    case 'rsbuild':
+    case '@nuxt/rsbuild-builder':
+      return {
+        name: 'Rsbuild',
+        version: getPkgVersion(cwd, '@rsbuild/core', {
+          via: ['@nuxt/rsbuild-builder'],
+        }),
+      }
     case 'rspack':
     case '@nuxt/rspack-builder':
       return {
